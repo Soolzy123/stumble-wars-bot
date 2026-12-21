@@ -413,7 +413,6 @@ client.on(Events.MessageCreate, async message => {
         await target.send(
           "🇮🇹 **Registrazione nickname VS**\nHai ricevuto il ruolo VS! Rispondi a questo DM scrivendo il tuo nome in game per essere inserito nella Line Up.\n\n🇬🇧 **VS nickname registration**\nYou've received the VS role! Reply to this DM with your in-game name to be added to the Line Up."
         );
-        await message.reply(`✅ Ruolo VS assegnato a ${target}. Gli ho inviato un DM per registrare il nickname. / VS role assigned; nickname request sent by DM.`);
       } catch {
         pendingNicknameUsers.delete(target.id);
         await message.reply(`⚠️ Ruolo VS assegnato a ${target}, ma non posso inviargli DM. Deve consentire i messaggi diretti dal server.`);
