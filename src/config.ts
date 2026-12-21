@@ -10,9 +10,9 @@ function idList(name: string): string[] {
   return (process.env[name] ?? "").split(",").map(x => x.trim()).filter(Boolean);
 }
 
-let mapEmojiIds: Record<string, string> = {};
+let mapEmojis: Record<string, string> = {};
 try {
-  mapEmojiIds = JSON.parse(process.env.MAP_EMOJI_IDS || "{}") as Record<string, string>;
+  mapEmojis = JSON.parse(process.env.MAP_EMOJIS || "{}") as Record<string, string>;
 } catch {
   throw new Error("MAP_EMOJI_IDS must be valid JSON.");
 }
@@ -32,7 +32,7 @@ export const config = {
     owner: idList("OWNER_ROLE_IDS"),
   },
   players: (process.env.PLAYERS ?? "").split(",").map(x => x.trim()).filter(Boolean),
-  mapEmojiIds,
+  mapEmojis,
 };
 
 export const MAPS = [
