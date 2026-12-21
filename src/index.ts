@@ -149,7 +149,7 @@ async function startWar(interaction: ChatInputCommandInteraction) {
     await interaction.reply({ content: "Non hai il ruolo necessario per avviare una War.", ephemeral: true });
     return;
   }
-  if (activeWar) {
+  if (activeWar && !activeWar.published) {
     await interaction.reply({ content: "C'è già una War attiva. Pubblicala prima di avviarne un'altra.", ephemeral: true });
     return;
   }
