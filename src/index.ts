@@ -411,7 +411,7 @@ client.on(Events.MessageCreate, async message => {
       await target.roles.add(role, `VS role assigned by ${message.author.tag}`);
       try {
         const prompt = await target.send(
-          "🇮🇹 **Registrazione nickname VS**\nHai ricevuto il ruolo VS! Usa **Rispondi** a questo messaggio e scrivi il tuo nome in game in un unico messaggio.\n\n🇬🇧 **VS nickname registration**\nYou've received the VS role! Use **Reply** to this message and send your in-game name in one message."
+          "🇮🇹 **Registrazione nickname VS**\nHai ricevuto il ruolo VS! Clicca su **Rispondi** a questo messaggio. Quando compare la barra di scrittura con il messaggio citato, digita lì il tuo nickname in game e invia. Mandalo in un unico messaggio.\n\n🇬🇧 **VS nickname registration**\nYou've received the VS role! Click **Reply** on this message. When the typing bar appears with this message quoted, type your in-game nickname there and send it. Send it in one message."
         );
         pendingNicknamePrompts.set(target.id, prompt.id);
       } catch {
