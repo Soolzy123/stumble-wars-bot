@@ -242,12 +242,26 @@ async function startWar(interaction: ChatInputCommandInteraction) {
     codiciChannelId: codiciChannel.id,
     published: false,
   };
-  setActiveWar(war);
   const panel = await controlChannel.send({ embeds: [panelEmbed(war)], components: controlRows() });
   war.controlMessageId = panel.id;
-  const codici = await codiciChannel.send({ content: `## ${country(war.ownCountry)!.flag} ${country(war.ownCountry)!.name} — Codici VS\n_Nessun punto registrato._` });
+  let codici: import("discord.js").Message;
+  try {
+    codici = await codiciChannel.send({ content: `## ${country(war.ownCountry)!.flag} ${country(war.ownCountry)!.name} — Codici VS
+_Nessun punto registrato._` });
+  } catch (error) {
+    await panel.delete().catch(() => undefined);
+    throw error;
+  }
   war.codiciMessageId = codici.id;
-  await saveActiveWar();
+  setActiveWar(war);
+  try {
+    await saveActiveWar();
+  } catch (error) {
+    setActiveWar(null);
+    await saveActiveWar().catch(() => undefined);
+    await Promise.all([panel.delete().catch(() => undefined), codici.delete().catch(() => undefined)]);
+    throw error;
+  }
   await withLineupLock(() => updateLineup());
   await interaction.reply({ content: "✅ War avviata! Il pannello è stato pubblicato nel canale di controllo.", ephemeral: true });
 }
