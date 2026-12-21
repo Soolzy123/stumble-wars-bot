@@ -20,7 +20,7 @@ import {
 import { config, MAPS, type MapName } from "./config.js";
 import { COUNTRIES, country } from "./countries.js";
 import { activeWar, pointSessions, setActiveWar, type War, type WarPoint } from "./state.js";
-import { lineupData, loadLineup, saveLineup } from "./lineup.js";
+import { lineupData, loadLineup, saveLineup, withLineupLock } from "./lineup.js";
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
 
@@ -31,12 +31,33 @@ async function isManagerMessage(message: import("discord.js").Message): Promise<
   return allowed.some(id => member.roles.cache.has(id));
 }
 
+function isUnknownMessageError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const value = error as { code?: number | string; rawError?: { code?: number | string } };
+  return Number(value.code ?? value.rawError?.code) === 10008;
+}
+
 async function updateLineup(createIfMissing = false) {
   const channel = await client.channels.fetch(config.channels.codici) as TextChannel | null;
-  if (!channel?.isTextBased()) return;
+  if (!channel?.isTextBased()) throw new Error("Il canale Line Up non è disponibile o non è accessibile.");
 
   const players = Object.entries(lineupData.players)
     .sort((a, b) => a[1].nickname.localeCompare(b[1].nickname, undefined, { sensitivity: "base" }));
+
+  // The roster message must not exist while the lineup is empty.
+  if (players.length === 0) {
+    if (lineupData.messageId) {
+      try {
+        const existing = await channel.messages.fetch(lineupData.messageId);
+        await existing.delete();
+      } catch (error) {
+        if (!isUnknownMessageError(error)) throw error;
+      }
+      lineupData.messageId = null;
+      await saveLineup();
+    }
+    return;
+  }
   const selectedCountry = activeWar ? country(activeWar.ownCountry) : null;
   const title = selectedCountry
     ? `${selectedCountry.flag} ${selectedCountry.name} • VS LINE UP`
@@ -60,14 +81,16 @@ async function updateLineup(createIfMissing = false) {
     .setFooter({ text: "STUMBLE WARS  •  Line Up aggiornata automaticamente" })
     .setTimestamp();
 
-  // Keep the roster in one persistent Discord message: edit it, never post a new one per registration.
+  // Keep one persistent roster message. Only recreate it when Discord confirms it no longer exists.
   if (lineupData.messageId) {
     try {
       const existing = await channel.messages.fetch(lineupData.messageId);
       await existing.edit({ content: null, embeds: [embed] });
       return;
-    } catch {
+    } catch (error) {
+      if (!isUnknownMessageError(error)) throw error;
       lineupData.messageId = null;
+      await saveLineup();
     }
   }
 
@@ -278,6 +301,10 @@ async function handleInteraction(interaction: Interaction) {
         .setMaxLength(32)
         .setRequired(true);
       modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(nicknameInput));
+      if (interaction.inGuild()) {
+        await interaction.reply({ content: "La registrazione è disponibile solo nel DM inviato dal bot. / Registration is only available in the bot's DM.", ephemeral: true });
+        return;
+      }
       await interaction.showModal(modal);
       return;
     }
@@ -476,9 +503,11 @@ client.on(Events.MessageCreate, async message => {
     }
 
     await target.roles.remove(role, `VS role removed by ${message.author.tag}`);
-    delete lineupData.players[target.id];
-    await saveLineup();
-    await updateLineup();
+    await withLineupLock(async () => {
+      delete lineupData.players[target.id];
+      await saveLineup();
+      await updateLineup();
+    });
     // Successful .vsr is intentionally silent; only errors are reported.
   } catch (error) {
     console.error("VS command error:", error);
