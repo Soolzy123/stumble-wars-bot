@@ -19,8 +19,46 @@ import {
 import { config, MAPS, type MapName } from "./config.js";
 import { COUNTRIES, country } from "./countries.js";
 import { activeWar, pointSessions, setActiveWar, type War, type WarPoint } from "./state.js";
+import { lineupData, loadLineup, saveLineup } from "./lineup.js";
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent] });
+const pendingNicknameUsers = new Set<string>();
+
+async function isManagerMessage(message: import("discord.js").Message): Promise<boolean> {
+  if (!message.guild) return false;
+  const member = await message.guild.members.fetch(message.author.id);
+  const allowed = [...config.roleIds.organizer, ...config.roleIds.admin, ...config.roleIds.owner];
+  return allowed.some(id => member.roles.cache.has(id));
+}
+
+async function updateLineup() {
+  const channel = await client.channels.fetch(config.channels.codici) as TextChannel | null;
+  if (!channel?.isTextBased()) return;
+
+  const players = Object.entries(lineupData.players)
+    .sort((a, b) => a[1].nickname.localeCompare(b[1].nickname, undefined, { sensitivity: "base" }));
+  const header = activeWar
+    ? `📋 LINE UP ${country(activeWar.ownCountry)?.flag ?? ""} ${country(activeWar.ownCountry)?.name ?? "VS"}`
+    : "📋 LINE UP — VS";
+  const body = players.length
+    ? players.map(([userId, player], index) => `${index + 1}. **${player.nickname}** <@${userId}>`).join("\\n")
+    : "_Nessun giocatore registrato / No players registered._";
+  const content = `## ${header}\\n${body}`;
+
+  if (lineupData.messageId) {
+    try {
+      const existing = await channel.messages.fetch(lineupData.messageId);
+      await existing.edit({ content });
+      return;
+    } catch {
+      lineupData.messageId = null;
+    }
+  }
+
+  const created = await channel.send({ content });
+  lineupData.messageId = created.id;
+  await saveLineup();
+}
 
 async function isManager(interaction: Interaction): Promise<boolean> {
   if (!interaction.inGuild()) return false;
@@ -315,6 +353,83 @@ async function handleInteraction(interaction: Interaction) {
     }
   }
 }
+
+client.on(Events.MessageCreate, async message => {
+  if (message.author.bot) return;
+
+  try {
+    // Nickname replies are collected privately, never in the public server channel.
+    if (!message.guild) {
+      if (!pendingNicknameUsers.has(message.author.id)) return;
+      const nickname = message.content.trim();
+      if (!nickname || nickname.length > 32) {
+        await message.reply("🇮🇹 Il nickname deve contenere da 1 a 32 caratteri. Riprova.\\n🇬🇧 Your nickname must contain 1–32 characters. Please try again.");
+        return;
+      }
+      lineupData.players[message.author.id] = {
+        nickname,
+        discordTag: message.author.tag,
+      };
+      pendingNicknameUsers.delete(message.author.id);
+      await saveLineup();
+      await updateLineup();
+      await message.reply(`✅ Nickname registrato: **${nickname}**.\\n🇬🇧 Your in-game nickname has been registered!`);
+      return;
+    }
+
+    const command = message.content.trim().split(/\\s+/)[0]?.toLowerCase();
+    if (command !== ".vs" && command !== ".vsr") return;
+
+    if (!(await isManagerMessage(message))) {
+      await message.reply("⛔ Solo Organizer, Admin e Owner possono usare questo comando. / Only Organizers, Admins and Owners can use this command.");
+      return;
+    }
+
+    const target = message.mentions.members.first();
+    if (!target) {
+      await message.reply(command === ".vs"
+        ? "Uso: `.vs @membro` — assegna il ruolo VS e invia la richiesta del nickname in DM."
+        : "Uso: `.vsr @membro` — rimuove il ruolo VS e il membro dalla Line Up.");
+      return;
+    }
+    if (target.user.bot) {
+      await message.reply("Non puoi registrare un bot nella Line Up.");
+      return;
+    }
+
+    const role = message.guild.roles.cache.get(config.roleIds.vs)
+      ?? await message.guild.roles.fetch(config.roleIds.vs);
+    if (!role) {
+      await message.reply("❌ Ruolo VS non trovato. Controlla VS_ROLE_ID nel file .env.");
+      return;
+    }
+
+    if (command === ".vs") {
+      await target.roles.add(role, `VS role assigned by ${message.author.tag}`);
+      pendingNicknameUsers.add(target.id);
+      try {
+        await target.send(
+          "🇮🇹 **Registrazione nickname VS**\\nHai ricevuto il ruolo VS! Rispondi a questo DM scrivendo il tuo nome in game per essere inserito nella Line Up.\\n\\n🇬🇧 **VS nickname registration**\\nYou've received the VS role! Reply to this DM with your in-game name to be added to the Line Up."
+        );
+        await message.reply(`✅ Ruolo VS assegnato a ${target}. Gli ho inviato un DM per registrare il nickname. / VS role assigned; nickname request sent by DM.`);
+      } catch {
+        pendingNicknameUsers.delete(target.id);
+        await message.reply(`⚠️ Ruolo VS assegnato a ${target}, ma non posso inviargli DM. Deve consentire i messaggi diretti dal server.`);
+      }
+      return;
+    }
+
+    await target.roles.remove(role, `VS role removed by ${message.author.tag}`);
+    pendingNicknameUsers.delete(target.id);
+    delete lineupData.players[target.id];
+    await saveLineup();
+    await updateLineup();
+    await message.reply(`✅ Ruolo VS rimosso da ${target} e membro eliminato dalla Line Up. / VS role removed and member deleted from the Line Up.`);
+  } catch (error) {
+    console.error("VS command error:", error);
+    if (message.guild) await message.reply("❌ Errore durante il comando VS. Controlla i permessi del bot e la configurazione.").catch(() => undefined);
+  }
+});
 
 client.on(Events.InteractionCreate, interaction => {
   void handleInteraction(interaction).catch(async error => {
