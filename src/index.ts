@@ -344,6 +344,9 @@ async function handleInteraction(interaction: Interaction) {
       }
     }
     if (interaction.customId === "point:manual") {
+      if (!activeWar || activeWar.published) {
+        return interaction.reply({ content: "Questa War non è più modificabile.", ephemeral: true });
+      }
       const modal = new ModalBuilder().setCustomId("point:playermodal").setTitle("Inserisci nickname");
       modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("player").setLabel("Nickname del giocatore").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(32)));
       return interaction.showModal(modal);
@@ -352,7 +355,13 @@ async function handleInteraction(interaction: Interaction) {
 
   if (interaction.isStringSelectMenu()) {
     if (interaction.customId === "point:side") {
+      if (!activeWar || activeWar.published) {
+        return interaction.reply({ content: "Questa War non è più modificabile.", ephemeral: true });
+      }
       const side = interaction.values[0] as "own" | "opponent";
+      if (side !== "own" && side !== "opponent") {
+        return interaction.reply({ content: "Selezione non valida.", ephemeral: true });
+      }
       pointSessions.set(interaction.user.id, { side, player: null });
       if (side === "opponent") {
         await interaction.update({ content: "Avversari selezionati. Ora scegli la mappa:", components: [] });
@@ -367,6 +376,9 @@ async function handleInteraction(interaction: Interaction) {
       return interaction.update({ content: "Inserisci il nickname:", components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("point:manual").setLabel("Inserisci nickname").setStyle(ButtonStyle.Primary))] });
     }
     if (interaction.customId === "point:player") {
+      if (!activeWar || activeWar.published) {
+        return interaction.reply({ content: "Questa War non è più modificabile.", ephemeral: true });
+      }
       if (interaction.values[0] === "__manual__") return interaction.showModal(new ModalBuilder().setCustomId("point:playermodal").setTitle("Inserisci nickname").addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("player").setLabel("Nickname del giocatore").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(32))));
       pointSessions.set(interaction.user.id, { ...pointSessions.get(interaction.user.id), player: interaction.values[0] });
       await interaction.update({ content: `Giocatore: **${interaction.values[0]}**. Scegli la mappa:`, components: [] });
@@ -374,7 +386,10 @@ async function handleInteraction(interaction: Interaction) {
     }
     if (interaction.customId === "point:map") {
       const session = pointSessions.get(interaction.user.id);
-      if (!activeWar || !session?.side) return interaction.reply({ content: "Sessione punto scaduta.", ephemeral: true });
+      if (!activeWar || activeWar.published || !session?.side) return interaction.reply({ content: "Sessione punto scaduta o War non più modificabile.", ephemeral: true });
+      if (!MAPS.includes(interaction.values[0] as MapName)) {
+        return interaction.reply({ content: "Mappa non valida. Riapri la selezione e riprova.", ephemeral: true });
+      }
       const map = interaction.values[0] as MapName;
       const point: WarPoint = { id: randomUUID(), side: session.side, player: session.side === "own" ? session.player ?? null : null, map, ownScore: 0, opponentScore: 0, createdAt: Date.now() };
       activeWar.points.push(point);
@@ -387,7 +402,7 @@ async function handleInteraction(interaction: Interaction) {
       return;
     }
     if (interaction.customId === "point:remove") {
-      if (!(await isManager(interaction)) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
+      if (!(await isManager(interaction)) || !activeWar || activeWar.published) return interaction.reply({ content: "Non autorizzato o War non più modificabile.", ephemeral: true });
       const index = activeWar.points.findIndex(point => point.id === interaction.values[0]);
       if (index < 0) {
         return interaction.reply({ content: "Questo punto non esiste più. Riapri il menu e riprova.", ephemeral: true });
@@ -453,7 +468,7 @@ async function handleInteraction(interaction: Interaction) {
       return interaction.reply({ content: `Giocatore: **${player}**. Scegli la mappa:`, components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)], ephemeral: true });
     }
     if (interaction.customId.startsWith("point:editmodal:")) {
-      if (!(await isManager(interaction)) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
+      if (!(await isManager(interaction)) || !activeWar || activeWar.published) return interaction.reply({ content: "Non autorizzato o War non più modificabile.", ephemeral: true });
       const pointId = interaction.customId.slice("point:editmodal:".length);
       const point = activeWar.points.find(item => item.id === pointId);
       if (!point) return interaction.reply({ content: "Punto non trovato.", ephemeral: true });
