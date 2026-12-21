@@ -18,10 +18,9 @@ import {
 } from "discord.js";
 import { config, MAPS, type MapName } from "./config.js";
 import { COUNTRIES, country } from "./countries.js";
-import { activeWar, pointSessions, setActiveWar, setupSessions, type War, type WarPoint } from "./state.js";
+import { activeWar, pointSessions, setActiveWar, type War, type WarPoint } from "./state.js";
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
-const PAGE_SIZE = 25;
 
 async function isManager(interaction: Interaction): Promise<boolean> {
   if (!interaction.inGuild()) return false;
@@ -29,29 +28,6 @@ async function isManager(interaction: Interaction): Promise<boolean> {
   if (!ids.length) return false;
   const member = await interaction.guild!.members.fetch(interaction.user.id);
   return ids.some(id => member.roles.cache.has(id));
-}
-
-function countryMenu(userId: string) {
-  const session = setupSessions.get(userId)!;
-  const start = session.page * PAGE_SIZE;
-  const slice = COUNTRIES.slice(start, start + PAGE_SIZE);
-  const menu = new StringSelectMenuBuilder()
-    .setCustomId(`setup:country:${session.step}`)
-    .setPlaceholder(session.step === "own" ? "Seleziona la tua selection" : "Seleziona la selection avversaria")
-    .addOptions(slice.map(item => ({ label: item.name, value: item.code, emoji: item.flag })));
-  const rows = [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)];
-  const nav = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`setup:page:${session.step}:prev`).setLabel("◀ Precedente").setStyle(ButtonStyle.Secondary).setDisabled(session.page === 0),
-    new ButtonBuilder().setCustomId(`setup:page:${session.step}:next`).setLabel("Successiva ▶").setStyle(ButtonStyle.Secondary).setDisabled(start + PAGE_SIZE >= COUNTRIES.length),
-  );
-  rows.push(nav as never);
-  return rows;
-}
-
-function setupEmbed(userId: string) {
-  const session = setupSessions.get(userId)!;
-  const title = session.step === "own" ? "Scegli la tua selection" : "Scegli la selection avversaria";
-  return new EmbedBuilder().setTitle("⚔️ Start War").setDescription(`${title}\nPagina ${session.page + 1}/${Math.ceil(COUNTRIES.length / PAGE_SIZE)}`);
 }
 
 function customEmoji(map: string): { name: string; id: string } | undefined {
@@ -153,35 +129,24 @@ async function startWar(interaction: ChatInputCommandInteraction) {
     await interaction.reply({ content: "C'è già una War attiva. Pubblicala prima di avviarne un'altra.", ephemeral: true });
     return;
   }
-  setupSessions.set(interaction.user.id, { step: "own", page: 0 });
-  await interaction.reply({ embeds: [setupEmbed(interaction.user.id)], components: countryMenu(interaction.user.id), ephemeral: true });
-}
 
-async function onCountrySelect(interaction: StringSelectMenuInteraction) {
-  const session = setupSessions.get(interaction.user.id);
-  if (!session) return interaction.reply({ content: "Sessione scaduta. Usa di nuovo /startwar.", ephemeral: true });
-  const selected = interaction.values[0];
-  if (session.step === "own") {
-    session.ownCountry = selected;
-    session.step = "opponent";
-    session.page = 0;
-    await interaction.update({ embeds: [setupEmbed(interaction.user.id)], components: countryMenu(interaction.user.id) });
+  const ownCountry = interaction.options.getString("own", true);
+  const opponentCountry = interaction.options.getString("opponent", true);
+  if (ownCountry === opponentCountry) {
+    await interaction.reply({ content: "Le due selection devono essere diverse. Riprova /startwar.", ephemeral: true });
     return;
   }
-  if (selected === session.ownCountry) {
-    await interaction.reply({ content: "Le due selection devono essere diverse.", ephemeral: true });
-    return;
-  }
+
   const controlChannel = await client.channels.fetch(config.channels.control) as TextChannel | null;
   const codiciChannel = await client.channels.fetch(config.channels.codici) as TextChannel | null;
   if (!controlChannel?.isTextBased() || !codiciChannel?.isTextBased()) {
     await interaction.reply({ content: "Controlla gli ID dei canali nel file .env.", ephemeral: true });
-    setupSessions.delete(interaction.user.id);
     return;
   }
+
   const war: War = {
-    ownCountry: session.ownCountry!,
-    opponentCountry: selected,
+    ownCountry,
+    opponentCountry,
     ownScore: 0,
     opponentScore: 0,
     points: [],
@@ -196,8 +161,7 @@ async function onCountrySelect(interaction: StringSelectMenuInteraction) {
   war.controlMessageId = panel.id;
   const codici = await codiciChannel.send({ content: `## ${country(war.ownCountry)!.flag} ${country(war.ownCountry)!.name} — Codici VS\n_Nessun punto registrato._` });
   war.codiciMessageId = codici.id;
-  setupSessions.delete(interaction.user.id);
-  await interaction.update({ content: "✅ War avviata! Il pannello è stato pubblicato nel canale di controllo.", embeds: [], components: [] });
+  await interaction.reply({ content: "✅ War avviata! Il pannello è stato pubblicato nel canale di controllo.", ephemeral: true });
 }
 
 async function showPointPicker(interaction: ButtonInteraction, mode: "edit" | "remove") {
@@ -229,17 +193,18 @@ async function openEditModal(interaction: StringSelectMenuInteraction, index: nu
 }
 
 async function handleInteraction(interaction: Interaction) {
+  if (interaction.isAutocomplete() && interaction.commandName === "startwar") {
+    const focused = interaction.options.getFocused().toLocaleLowerCase("en");
+    const matches = COUNTRIES
+      .filter(item => item.name.toLocaleLowerCase("en").includes(focused) || item.code.toLowerCase().includes(focused))
+      .slice(0, 25)
+      .map(item => ({ name: `${item.flag} ${item.name}`, value: item.code }));
+    await interaction.respond(matches);
+    return;
+  }
   if (interaction.isChatInputCommand() && interaction.commandName === "startwar") return startWar(interaction);
 
   if (interaction.isButton()) {
-    if (interaction.customId.startsWith("setup:page:")) {
-      const [, , step, direction] = interaction.customId.split(":");
-      const session = setupSessions.get(interaction.user.id);
-      if (!session || session.step !== step) return interaction.reply({ content: "Sessione scaduta.", ephemeral: true });
-      const maxPage = Math.ceil(COUNTRIES.length / PAGE_SIZE) - 1;
-      session.page = Math.max(0, Math.min(maxPage, session.page + (direction === "next" ? 1 : -1)));
-      return interaction.update({ embeds: [setupEmbed(interaction.user.id)], components: countryMenu(interaction.user.id) });
-    }
     if (interaction.customId.startsWith("war:")) {
       if (!(await isManager(interaction))) return interaction.reply({ content: "Non sei autorizzato a gestire la War.", ephemeral: true });
       if (!activeWar || activeWar.published) return interaction.reply({ content: "Nessuna War modificabile.", ephemeral: true });
@@ -271,7 +236,6 @@ async function handleInteraction(interaction: Interaction) {
   }
 
   if (interaction.isStringSelectMenu()) {
-    if (interaction.customId.startsWith("setup:country:")) return onCountrySelect(interaction);
     if (interaction.customId === "point:side") {
       const side = interaction.values[0] as "own" | "opponent";
       pointSessions.set(interaction.user.id, { side, player: null });
