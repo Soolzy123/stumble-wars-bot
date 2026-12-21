@@ -23,7 +23,6 @@ import { activeWar, pointSessions, setActiveWar, type War, type WarPoint } from 
 import { lineupData, loadLineup, saveLineup } from "./lineup.js";
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
-const pendingNicknamePrompts = new Map<string, string>();
 
 async function isManagerMessage(message: import("discord.js").Message): Promise<boolean> {
   if (!message.guild) return false;
@@ -263,6 +262,20 @@ async function handleInteraction(interaction: Interaction) {
   if (interaction.isChatInputCommand() && interaction.commandName === "startwar") return startWar(interaction);
 
   if (interaction.isButton()) {
+    if (interaction.customId === "vs:register") {
+      const modal = new ModalBuilder().setCustomId("vs:nickname-modal").setTitle("Registrazione nickname VS");
+      const nicknameInput = new TextInputBuilder()
+        .setCustomId("nickname")
+        .setLabel("Il tuo nickname in game")
+        .setPlaceholder("Scrivi il nickname esatto")
+        .setStyle(TextInputStyle.Short)
+        .setMinLength(1)
+        .setMaxLength(32)
+        .setRequired(true);
+      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(nicknameInput));
+      await interaction.showModal(modal);
+      return;
+    }
     if (interaction.customId.startsWith("war:")) {
       if (!(await isManager(interaction))) return interaction.reply({ content: "Non sei autorizzato a gestire la War.", ephemeral: true });
       if (!activeWar || activeWar.published) return interaction.reply({ content: "Nessuna War modificabile.", ephemeral: true });
@@ -345,6 +358,29 @@ async function handleInteraction(interaction: Interaction) {
   }
 
   if (interaction.isModalSubmit()) {
+    if (interaction.customId === "vs:nickname-modal") {
+      const nickname = interaction.fields.getTextInputValue("nickname").trim();
+      if (!nickname || nickname.length > 32) {
+        await interaction.reply({ content: "🇮🇹 Nickname non valido: usa da 1 a 32 caratteri.\n🇬🇧 Invalid nickname: use 1–32 characters.", ephemeral: true });
+        return;
+      }
+      try {
+        const guild = await client.guilds.fetch(config.guildId);
+        const member = await guild.members.fetch(interaction.user.id);
+        if (!member.roles.cache.has(config.roleIds.vs)) {
+          await interaction.reply({ content: "⛔ Non hai più il ruolo VS. Chiedi allo staff di assegnartelo di nuovo.\n🇬🇧 You no longer have the VS role. Ask staff to assign it again.", ephemeral: true });
+          return;
+        }
+        lineupData.players[interaction.user.id] = { nickname, discordTag: interaction.user.tag };
+        await saveLineup();
+        await updateLineup(true);
+        await interaction.reply({ content: `✅ Nickname registrato: **${nickname}**.\n🇬🇧 Your in-game nickname has been registered!`, ephemeral: true });
+      } catch (error) {
+        console.error("VS nickname modal error:", error);
+        await interaction.reply({ content: "❌ Non sono riuscito a registrare il nickname. Riprova tra poco o contatta lo staff.\n🇬🇧 I couldn't register your nickname. Please try again or contact staff.", ephemeral: true });
+      }
+      return;
+    }
     if (interaction.customId === "point:playermodal") {
       const player = interaction.fields.getTextInputValue("player").trim();
       pointSessions.set(interaction.user.id, { ...pointSessions.get(interaction.user.id), player });
@@ -378,27 +414,8 @@ client.on(Events.MessageCreate, async message => {
   if (message.author.bot) return;
 
   try {
-    // Nickname replies are collected privately, never in the public server channel.
-    if (!message.guild) {
-      // After .vs, accept the next plain DM from this user; Discord reply references
-      // are unreliable across clients, so registration must not depend on them.
-      const hasPendingPrompt = pendingNicknamePrompts.has(message.author.id);
-      if (!hasPendingPrompt) return;
-      const nickname = message.content.trim();
-      if (!nickname || nickname.length > 32) {
-        await message.reply("🇮🇹 Il nickname deve contenere da 1 a 32 caratteri. Riprova.\n🇬🇧 Your nickname must contain 1–32 characters. Please try again.");
-        return;
-      }
-      lineupData.players[message.author.id] = {
-        nickname,
-        discordTag: message.author.tag,
-      };
-      pendingNicknamePrompts.delete(message.author.id);
-      await saveLineup();
-      await updateLineup(true);
-      await message.reply(`✅ Nickname registrato: **${nickname}**.\n🇬🇧 Your in-game nickname has been registered!`);
-      return;
-    }
+    // Nickname registration uses the DM button and modal; ignore ordinary DMs.
+    if (!message.guild) return;
 
     const command = message.content.trim().split(/\s+/)[0]?.toLowerCase();
     if (command !== ".vs" && command !== ".vsr") return;
@@ -430,19 +447,25 @@ client.on(Events.MessageCreate, async message => {
     if (command === ".vs") {
       await target.roles.add(role, `VS role assigned by ${message.author.tag}`);
       try {
-        const prompt = await target.send(
-          "🇮🇹 **Registrazione nickname VS**\nHai ricevuto il ruolo VS! Invia semplicemente un nuovo messaggio in questa chat privata con il tuo nickname in game. Non serve usare Rispondi. Mandalo in un unico messaggio (massimo 32 caratteri).\n\n🇬🇧 **VS nickname registration**\nYou've received the VS role! Simply send a new message in this DM with your in-game nickname. You do not need to use Reply. Send it in one message (maximum 32 characters)."
-        );
-        pendingNicknamePrompts.set(target.id, prompt.id);
+        await target.send({
+          content: "🇮🇹 **Registrazione nickname VS**\nHai ricevuto il ruolo VS! Premi il pulsante qui sotto e inserisci il tuo nickname in game nella finestra che si aprirà.\n\n🇬🇧 **VS nickname registration**\nYou've received the VS role! Press the button below and enter your in-game nickname in the window that opens.",
+          components: [
+            new ActionRowBuilder<ButtonBuilder>().addComponents(
+              new ButtonBuilder()
+                .setCustomId("vs:register")
+                .setLabel("Registra nickname")
+                .setEmoji("🎮")
+                .setStyle(ButtonStyle.Primary)
+            ),
+          ],
+        });
       } catch {
-        pendingNicknamePrompts.delete(target.id);
         await message.reply(`⚠️ Ruolo VS assegnato a ${target}, ma non posso inviargli DM. Deve consentire i messaggi diretti dal server.`);
       }
       return;
     }
 
     await target.roles.remove(role, `VS role removed by ${message.author.tag}`);
-    pendingNicknamePrompts.delete(target.id);
     delete lineupData.players[target.id];
     await saveLineup();
     await updateLineup();
