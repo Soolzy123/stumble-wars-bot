@@ -137,7 +137,7 @@ function panelEmbed(war: War) {
   const own = country(war.ownCountry)!;
   const opponent = country(war.opponentCountry)!;
   const history = scores(war.points).map((p, i) =>
-    `**${i + 1}.** ${p.side === "own" ? own.flag + " " + (p.player ?? "Giocatore") : opponent.flag + " Avversari"} — **${p.ownScore}-${p.opponentScore}** · ${mapEmoji(p.map)} \`${p.map}\``
+    `**${i + 1}.** ${p.side === "own" ? own.flag + " " + escapeMarkdown(p.player ?? "Giocatore") : opponent.flag + " Avversari"} — **${p.ownScore}-${p.opponentScore}** · ${mapEmoji(p.map)} \`${p.map}\``
   );
   return new EmbedBuilder()
     .setColor(0x5865f2)
@@ -176,14 +176,15 @@ async function updateCodici() {
     if (point.side === "own" && point.player) playerTotals.set(point.player, (playerTotals.get(point.player) ?? 0) + 1);
   }
   const max = Math.max(0, ...playerTotals.values());
+  const scoreById = new Map(scores(activeWar.points).map(point => [point.id, point]));
   const lines = [...playerTotals.entries()].map(([player, total]) => {
     const crown = total === max && max > 0 ? " 👑" : "";
     const results = activeWar!.points.filter(p => p.side === "own" && p.player === player)
       .map(p => {
-        const score = scores(activeWar!.points).find(x => x.id === p.id)!;
+        const score = scoreById.get(p.id)!;
         return `${score.ownScore}-${score.opponentScore} ${p.map}`;
       }).join(", ");
-    return `**${player}${crown}:** ${results}`;
+    return `**${escapeMarkdown(player)}${crown}:** ${results}`;
   });
   const content = `## ${own.flag} ${own.name} — Codici VS\n${lines.length ? lines.join("\n") : "_Nessun punto della tua selection._"}`;
   const message = await channel.messages.fetch(activeWar.codiciMessageId);
@@ -335,7 +336,7 @@ async function handleInteraction(interaction: Interaction) {
         const own = country(activeWar.ownCountry)!;
         const opponent = country(activeWar.opponentCountry)!;
         const history = scores(activeWar.points);
-        const lines = history.map((p, i) => `${i + 1}. ${p.side === "own" ? `${own.flag} ${p.player ?? own.name}` : `${opponent.flag} ${opponent.name}`} — **${p.ownScore}-${p.opponentScore}** — ${mapEmoji(p.map)} \`${p.map}\``);
+        const lines = history.map((p, i) => `${i + 1}. ${p.side === "own" ? `${own.flag} ${escapeMarkdown(p.player ?? own.name)}` : `${opponent.flag} ${opponent.name}`} — **${p.ownScore}-${p.opponentScore}** — ${mapEmoji(p.map)} \`${p.map}\``);
         await channel.send({ embeds: [new EmbedBuilder().setTitle("🏁 WAR CONCLUSA").setDescription(`${own.flag} **${own.name}** ${activeWar.ownScore} - ${activeWar.opponentScore} ${opponent.flag} **${opponent.name}**\n**Data:** <t:${Math.floor(Date.now()/1000)}:F>\n\n${lines.join("\n") || "_Nessun punto registrato._"}`).setColor(0x57f287)] });
         activeWar.published = true;
         await saveActiveWar();
@@ -389,6 +390,9 @@ async function handleInteraction(interaction: Interaction) {
       if (!activeWar || activeWar.published || !session?.side) return interaction.reply({ content: "Sessione punto scaduta o War non più modificabile.", ephemeral: true });
       if (!MAPS.includes(interaction.values[0] as MapName)) {
         return interaction.reply({ content: "Mappa non valida. Riapri la selezione e riprova.", ephemeral: true });
+      }
+      if (session.side === "own" && !session.player) {
+        return interaction.reply({ content: "Nickname mancante. Riapri la registrazione del punto e scegli un giocatore.", ephemeral: true });
       }
       const map = interaction.values[0] as MapName;
       const point: WarPoint = { id: randomUUID(), side: session.side, player: session.side === "own" ? session.player ?? null : null, map, ownScore: 0, opponentScore: 0, createdAt: Date.now() };
@@ -461,8 +465,15 @@ async function handleInteraction(interaction: Interaction) {
       return;
     }
     if (interaction.customId === "point:playermodal") {
+      const session = pointSessions.get(interaction.user.id);
+      if (!activeWar || activeWar.published || !session?.side) {
+        return interaction.reply({ content: "Sessione scaduta o War non più modificabile. Riapri il pannello.", ephemeral: true });
+      }
       const player = interaction.fields.getTextInputValue("player").trim();
-      pointSessions.set(interaction.user.id, { ...pointSessions.get(interaction.user.id), player });
+      if (!player || player.length > 32) {
+        return interaction.reply({ content: "Inserisci un nickname valido da 1 a 32 caratteri.", ephemeral: true });
+      }
+      pointSessions.set(interaction.user.id, { ...session, player });
       const menu = new StringSelectMenuBuilder().setCustomId("point:map").setPlaceholder("Seleziona la mappa")
         .addOptions(MAPS.map(map => ({ label: map, value: map, emoji: customEmoji(map) })));
       return interaction.reply({ content: `Giocatore: **${player}**. Scegli la mappa:`, components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)], ephemeral: true });
