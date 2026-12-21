@@ -286,7 +286,7 @@ _Nessun punto registrato._` });
   }
   let lineupWarning = false;
   try {
-    await withLineupLock(() => updateLineup());
+    await withLineupLock(() => updateLineup(true));
   } catch (error) {
     lineupWarning = true;
     console.error("War started, but the VS lineup could not be refreshed:", error);
@@ -626,7 +626,7 @@ client.on(Events.MessageCreate, async message => {
     await withLineupLock(async () => {
       delete lineupData.players[target.id];
       await saveLineup();
-      await updateLineup();
+      await updateLineup(true);
     });
     // Successful .vsr is intentionally silent; only errors are reported.
   } catch (error) {
