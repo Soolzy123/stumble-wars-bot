@@ -7,6 +7,7 @@ import {
   Events,
   GatewayIntentBits,
   ModalBuilder,
+  Partials,
   StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -21,7 +22,7 @@ import { COUNTRIES, country } from "./countries.js";
 import { activeWar, pointSessions, setActiveWar, type War, type WarPoint } from "./state.js";
 import { lineupData, loadLineup, saveLineup } from "./lineup.js";
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
 const pendingNicknameUsers = new Set<string>();
 
 async function isManagerMessage(message: import("discord.js").Message): Promise<boolean> {
