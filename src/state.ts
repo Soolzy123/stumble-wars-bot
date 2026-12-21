@@ -48,11 +48,17 @@ export function setActiveWar(war: War | null) {
   activeWar = war;
 }
 
-export async function saveActiveWar(): Promise<void> {
-  await mkdir(dirname(dataPath), { recursive: true });
-  const temporaryPath = `${dataPath}.${randomUUID()}.tmp`;
-  await writeFile(temporaryPath, JSON.stringify(activeWar, null, 2), "utf8");
-  await rename(temporaryPath, dataPath);
+let warSaveQueue: Promise<void> = Promise.resolve();
+
+export function saveActiveWar(): Promise<void> {
+  const operation = warSaveQueue.then(async () => {
+    await mkdir(dirname(dataPath), { recursive: true });
+    const temporaryPath = `${dataPath}.${randomUUID()}.tmp`;
+    await writeFile(temporaryPath, JSON.stringify(activeWar, null, 2), "utf8");
+    await rename(temporaryPath, dataPath);
+  });
+  warSaveQueue = operation.then(() => undefined, () => undefined);
+  return operation;
 }
 
 export async function loadActiveWar(): Promise<void> {
