@@ -4,3 +4,4 @@ dist/
 *.log
 
 data/lineup.json
+data/war.json
