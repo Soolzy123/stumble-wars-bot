@@ -262,8 +262,13 @@ async function handleInteraction(interaction: Interaction) {
   if (interaction.isChatInputCommand() && interaction.commandName === "startwar") return startWar(interaction);
 
   if (interaction.isButton()) {
-    if (interaction.customId === "vs:register") {
-      const modal = new ModalBuilder().setCustomId("vs:nickname-modal").setTitle("Registrazione nickname VS");
+    if (interaction.customId.startsWith("vs:register:")) {
+      const recipientId = interaction.customId.slice("vs:register:".length);
+      if (interaction.user.id !== recipientId) {
+        await interaction.reply({ content: "Questo pulsante è personale: usa il messaggio che hai ricevuto nel tuo DM. / This button is personal: use the DM you received.", ephemeral: true });
+        return;
+      }
+      const modal = new ModalBuilder().setCustomId(`vs:nickname-modal:${recipientId}`).setTitle("Registrazione nickname VS");
       const nicknameInput = new TextInputBuilder()
         .setCustomId("nickname")
         .setLabel("Il tuo nickname in game")
@@ -358,7 +363,12 @@ async function handleInteraction(interaction: Interaction) {
   }
 
   if (interaction.isModalSubmit()) {
-    if (interaction.customId === "vs:nickname-modal") {
+    if (interaction.customId.startsWith("vs:nickname-modal:")) {
+      const recipientId = interaction.customId.slice("vs:nickname-modal:".length);
+      if (interaction.user.id !== recipientId) {
+        await interaction.reply({ content: "Questa registrazione non appartiene al tuo account. / This registration does not belong to your account.", ephemeral: true });
+        return;
+      }
       const nickname = interaction.fields.getTextInputValue("nickname").trim();
       if (!nickname || nickname.length > 32) {
         await interaction.reply({ content: "🇮🇹 Nickname non valido: usa da 1 a 32 caratteri.\n🇬🇧 Invalid nickname: use 1–32 characters.", ephemeral: true });
@@ -452,7 +462,7 @@ client.on(Events.MessageCreate, async message => {
           components: [
             new ActionRowBuilder<ButtonBuilder>().addComponents(
               new ButtonBuilder()
-                .setCustomId("vs:register")
+                .setCustomId(`vs:register:${target.id}`)
                 .setLabel("Registra nickname")
                 .setEmoji("🎮")
                 .setStyle(ButtonStyle.Primary)
