@@ -42,7 +42,7 @@ async function updateLineup() {
     ? `📋 LINE UP ${country(activeWar.ownCountry)?.flag ?? ""} ${country(activeWar.ownCountry)?.name ?? "VS"}`
     : "📋 LINE UP — VS";
   const body = players.length
-    ? players.map(([userId, player], index) => `${index + 1}. **${player.nickname}** <@${userId}>`).join("\n")
+    ? players.map(([, player], index) => `${index + 1}. ${player.nickname}`).join("\n")
     : "_Nessun giocatore registrato / No players registered._";
   const content = `## ${header}\n${body}`;
 
@@ -200,6 +200,7 @@ async function startWar(interaction: ChatInputCommandInteraction) {
   war.controlMessageId = panel.id;
   const codici = await codiciChannel.send({ content: `## ${country(war.ownCountry)!.flag} ${country(war.ownCountry)!.name} — Codici VS\n_Nessun punto registrato._` });
   war.codiciMessageId = codici.id;
+  await updateLineup();
   await interaction.reply({ content: "✅ War avviata! Il pannello è stato pubblicato nel canale di controllo.", ephemeral: true });
 }
 
@@ -386,7 +387,7 @@ client.on(Events.MessageCreate, async message => {
       return;
     }
 
-    const target = message.mentions.members.first();
+    const target = message.mentions.members?.first();
     if (!target) {
       await message.reply(command === ".vs"
         ? "Uso: `.vs @membro` — assegna il ruolo VS e invia la richiesta del nickname in DM."
