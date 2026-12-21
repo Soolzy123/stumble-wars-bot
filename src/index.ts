@@ -20,7 +20,7 @@ import {
 } from "discord.js";
 import { config, MAPS, type MapName } from "./config.js";
 import { COUNTRIES, country } from "./countries.js";
-import { activeWar, pointSessions, setActiveWar, type War, type WarPoint } from "./state.js";
+import { activeWar, loadActiveWar, pointSessions, saveActiveWar, setActiveWar, type War, type WarPoint } from "./state.js";
 import { lineupData, loadLineup, saveLineup, withLineupLock } from "./lineup.js";
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
@@ -245,6 +245,7 @@ async function startWar(interaction: ChatInputCommandInteraction) {
   war.controlMessageId = panel.id;
   const codici = await codiciChannel.send({ content: `## ${country(war.ownCountry)!.flag} ${country(war.ownCountry)!.name} — Codici VS\n_Nessun punto registrato._` });
   war.codiciMessageId = codici.id;
+  await saveActiveWar();
   await withLineupLock(() => updateLineup());
   await interaction.reply({ content: "✅ War avviata! Il pannello è stato pubblicato nel canale di controllo.", ephemeral: true });
 }
@@ -332,6 +333,7 @@ async function handleInteraction(interaction: Interaction) {
         const lines = history.map((p, i) => `${i + 1}. ${p.side === "own" ? `${own.flag} ${p.player ?? own.name}` : `${opponent.flag} ${opponent.name}`} — **${p.ownScore}-${p.opponentScore}** — ${mapEmoji(p.map)} \`${p.map}\``);
         await channel.send({ embeds: [new EmbedBuilder().setTitle("🏁 WAR CONCLUSA").setDescription(`${own.flag} **${own.name}** ${activeWar.ownScore} - ${activeWar.opponentScore} ${opponent.flag} **${opponent.name}**\n**Data:** <t:${Math.floor(Date.now()/1000)}:F>\n\n${lines.join("\n") || "_Nessun punto registrato._"}`).setColor(0x57f287)] });
         activeWar.published = true;
+        await saveActiveWar();
         await updatePanel();
         return interaction.reply({ content: "✅ Risultato pubblicato.", ephemeral: true });
       }
@@ -373,6 +375,7 @@ async function handleInteraction(interaction: Interaction) {
       activeWar.points.push(point);
       activeWar.ownScore += point.side === "own" ? 1 : 0;
       activeWar.opponentScore += point.side === "opponent" ? 1 : 0;
+      await saveActiveWar();
       pointSessions.delete(interaction.user.id);
       await interaction.update({ content: "✅ Punto registrato.", components: [] });
       await updatePanel();
@@ -387,6 +390,7 @@ async function handleInteraction(interaction: Interaction) {
       activeWar.points.splice(index, 1);
       activeWar.ownScore = activeWar.points.filter(p => p.side === "own").length;
       activeWar.opponentScore = activeWar.points.filter(p => p.side === "opponent").length;
+      await saveActiveWar();
       await interaction.update({ content: "✅ Punto rimosso.", components: [] });
       await updatePanel();
       return;
@@ -457,6 +461,7 @@ async function handleInteraction(interaction: Interaction) {
       point.map = map as MapName;
       activeWar.ownScore = activeWar.points.filter(p => p.side === "own").length;
       activeWar.opponentScore = activeWar.points.filter(p => p.side === "opponent").length;
+      await saveActiveWar();
       await interaction.reply({ content: "✅ Punto modificato.", ephemeral: true });
       await updatePanel();
     }
@@ -542,7 +547,11 @@ client.on(Events.InteractionCreate, interaction => {
 
 client.once(Events.ClientReady, ready => {
   console.log(`Logged in as ${ready.user.tag}`);
+  if (activeWar) {
+    void updatePanel().catch(error => console.error("Could not restore the active war panel:", error));
+  }
 });
 
 await loadLineup();
+await loadActiveWar();
 await client.login(config.token);
