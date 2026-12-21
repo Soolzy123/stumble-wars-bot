@@ -299,7 +299,7 @@ async function handleInteraction(interaction: Interaction) {
     if (interaction.customId.startsWith("vs:register:")) {
       const recipientId = interaction.customId.slice("vs:register:".length);
       if (interaction.user.id !== recipientId) {
-        await interaction.reply({ content: "Questo pulsante è personale: usa il messaggio che hai ricevuto nel tuo DM. / This button is personal: use the DM you received.", ephemeral: true });
+        await interaction.reply({ content: "Questo pulsante è personale: usa il messaggio che hai ricevuto nel tuo DM. / This button is personal: use the DM you received.", ephemeral: interaction.inGuild() });
         return;
       }
       const modal = new ModalBuilder().setCustomId(`vs:nickname-modal:${recipientId}`).setTitle("Registrazione nickname VS");
@@ -414,23 +414,23 @@ async function handleInteraction(interaction: Interaction) {
     if (interaction.customId.startsWith("vs:nickname-modal:")) {
       const recipientId = interaction.customId.slice("vs:nickname-modal:".length);
       if (interaction.user.id !== recipientId) {
-        await interaction.reply({ content: "Questa registrazione non appartiene al tuo account. / This registration does not belong to your account.", ephemeral: true });
+        await interaction.reply({ content: "Questa registrazione non appartiene al tuo account. / This registration does not belong to your account." });
         return;
       }
       if (interaction.inGuild()) {
-        await interaction.reply({ content: "La registrazione è disponibile solo nel DM inviato dal bot. / Registration is only available in the bot's DM.", ephemeral: true });
+        await interaction.reply({ content: "La registrazione è disponibile solo nel DM inviato dal bot. / Registration is only available in the bot's DM." });
         return;
       }
       const nickname = interaction.fields.getTextInputValue("nickname").trim();
       if (!nickname || nickname.length > 32) {
-        await interaction.reply({ content: "🇮🇹 Nickname non valido: usa da 1 a 32 caratteri.\n🇬🇧 Invalid nickname: use 1–32 characters.", ephemeral: true });
+        await interaction.reply({ content: "🇮🇹 Nickname non valido: usa da 1 a 32 caratteri.\n🇬🇧 Invalid nickname: use 1–32 characters." });
         return;
       }
       try {
         const guild = await client.guilds.fetch(config.guildId);
         const member = await guild.members.fetch(interaction.user.id);
         if (!member.roles.cache.has(config.roleIds.vs)) {
-          await interaction.reply({ content: "⛔ Non hai più il ruolo VS. Chiedi allo staff di assegnartelo di nuovo.\n🇬🇧 You no longer have the VS role. Ask staff to assign it again.", ephemeral: true });
+          await interaction.reply({ content: "⛔ Non hai più il ruolo VS. Chiedi allo staff di assegnartelo di nuovo.\n🇬🇧 You no longer have the VS role. Ask staff to assign it again." });
           return;
         }
         await withLineupLock(async () => {
@@ -438,10 +438,10 @@ async function handleInteraction(interaction: Interaction) {
           await saveLineup();
           await updateLineup(true);
         });
-        await interaction.reply({ content: `✅ Nickname registrato: **${nickname}**.\n🇬🇧 Your in-game nickname has been registered!`, ephemeral: true });
+        await interaction.reply({ content: `✅ Nickname registrato: **${nickname}**.\n🇬🇧 Your in-game nickname has been registered!` });
       } catch (error) {
         console.error("VS nickname modal error:", error);
-        await interaction.reply({ content: "❌ Non sono riuscito a registrare il nickname. Riprova tra poco o contatta lo staff.\n🇬🇧 I couldn't register your nickname. Please try again or contact staff.", ephemeral: true });
+        await interaction.reply({ content: "❌ Non sono riuscito a registrare il nickname. Riprova tra poco o contatta lo staff.\n🇬🇧 I couldn't register your nickname. Please try again or contact staff." });
       }
       return;
     }
