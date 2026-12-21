@@ -426,7 +426,7 @@ client.on(Events.MessageCreate, async message => {
     delete lineupData.players[target.id];
     await saveLineup();
     await updateLineup();
-    await message.reply(`✅ Ruolo VS rimosso da ${target} e membro eliminato dalla Line Up. / VS role removed and member deleted from the Line Up.`);
+    // Successful .vsr is intentionally silent; only errors are reported.
   } catch (error) {
     console.error("VS command error:", error);
     if (message.guild) await message.reply("❌ Errore durante il comando VS. Controlla i permessi del bot e la configurazione.").catch(() => undefined);
