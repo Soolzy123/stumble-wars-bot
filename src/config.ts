@@ -14,7 +14,7 @@ let mapEmojis: Record<string, string> = {};
 try {
   mapEmojis = JSON.parse(process.env.MAP_EMOJIS || "{}") as Record<string, string>;
 } catch {
-  throw new Error("MAP_EMOJI_IDS must be valid JSON.");
+  throw new Error("MAP_EMOJIS must be valid JSON.");
 }
 
 export const config = {
