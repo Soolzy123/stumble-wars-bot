@@ -1,0 +1,357 @@
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  Client,
+  EmbedBuilder,
+  Events,
+  GatewayIntentBits,
+  ModalBuilder,
+  StringSelectMenuBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  type Interaction,
+  type StringSelectMenuInteraction,
+  type TextChannel,
+} from "discord.js";
+import { config, MAPS, type MapName } from "./config.js";
+import { COUNTRIES, country } from "./countries.js";
+import { activeWar, pointSessions, setActiveWar, setupSessions, type War, type WarPoint } from "./state.js";
+
+const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const PAGE_SIZE = 25;
+
+function isManager(interaction: Interaction): boolean {
+  if (!interaction.inGuild() || !interaction.member || !("roles" in interaction.member)) return false;
+  const roles = interaction.member.roles;
+  const ids = [...config.roleIds.organizer, ...config.roleIds.admin, ...config.roleIds.owner];
+  if (!ids.length) return false;
+  if (Array.isArray(roles)) return roles.some(id => ids.includes(id));
+  return false;
+}
+
+function countryMenu(userId: string) {
+  const session = setupSessions.get(userId)!;
+  const start = session.page * PAGE_SIZE;
+  const slice = COUNTRIES.slice(start, start + PAGE_SIZE);
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId(`setup:country:${session.step}`)
+    .setPlaceholder(session.step === "own" ? "Seleziona la tua selection" : "Seleziona la selection avversaria")
+    .addOptions(slice.map(item => ({ label: item.name, value: item.code, emoji: item.flag })));
+  const rows = [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)];
+  const nav = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`setup:page:${session.step}:prev`).setLabel("◀ Precedente").setStyle(ButtonStyle.Secondary).setDisabled(session.page === 0),
+    new ButtonBuilder().setCustomId(`setup:page:${session.step}:next`).setLabel("Successiva ▶").setStyle(ButtonStyle.Secondary).setDisabled(start + PAGE_SIZE >= COUNTRIES.length),
+  );
+  rows.push(nav as never);
+  return rows;
+}
+
+function setupEmbed(userId: string) {
+  const session = setupSessions.get(userId)!;
+  const title = session.step === "own" ? "Scegli la tua selection" : "Scegli la selection avversaria";
+  return new EmbedBuilder().setTitle("⚔️ Start War").setDescription(`${title}\nPagina ${session.page + 1}/${Math.ceil(COUNTRIES.length / PAGE_SIZE)}`);
+}
+
+function mapEmoji(map: string): string {
+  const id = config.mapEmojiIds[map];
+  return id ? `<:${map}:${id}>` : "🗺️";
+}
+
+function scores(points: WarPoint[]) {
+  let own = 0;
+  let opponent = 0;
+  return points.map(point => {
+    if (point.side === "own") own++;
+    else opponent++;
+    return { ...point, ownScore: own, opponentScore: opponent };
+  });
+}
+
+function panelEmbed(war: War) {
+  const own = country(war.ownCountry)!;
+  const opponent = country(war.opponentCountry)!;
+  const history = scores(war.points).map((p, i) =>
+    `**${i + 1}.** ${p.side === "own" ? own.flag + " " + (p.player ?? "Giocatore") : opponent.flag + " Avversari"} — **${p.ownScore}-${p.opponentScore}** · ${mapEmoji(p.map)} \`${p.map}\``
+  );
+  return new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setTitle("⚔️ CLAN WAR")
+    .setDescription(`${own.flag} **${own.name}**  vs  ${opponent.flag} **${opponent.name}**\n\n## ${war.ownScore} - ${war.opponentScore}\n\n${history.length ? history.join("\n") : "_Nessun punto registrato._"}`)
+    .setFooter({ text: "Pannello di gestione • I dati si perdono al riavvio del bot" });
+}
+
+function controlRows(disabled = false) {
+  return [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId("war:add").setLabel("Add Point").setEmoji("➕").setStyle(ButtonStyle.Success).setDisabled(disabled),
+      new ButtonBuilder().setCustomId("war:edit").setLabel("Edit Point").setEmoji("✏️").setStyle(ButtonStyle.Primary).setDisabled(disabled),
+      new ButtonBuilder().setCustomId("war:remove").setLabel("Remove Point").setEmoji("➖").setStyle(ButtonStyle.Danger).setDisabled(disabled),
+      new ButtonBuilder().setCustomId("war:publish").setLabel("Publish War").setEmoji("📢").setStyle(ButtonStyle.Secondary).setDisabled(disabled),
+    ),
+  ];
+}
+
+async function updatePanel() {
+  if (!activeWar) return;
+  const channel = await client.channels.fetch(activeWar.controlChannelId) as TextChannel | null;
+  if (!channel) return;
+  const message = await channel.messages.fetch(activeWar.controlMessageId);
+  await message.edit({ embeds: [panelEmbed(activeWar)], components: controlRows(activeWar.published) });
+  await updateCodici();
+}
+
+async function updateCodici() {
+  if (!activeWar) return;
+  const channel = await client.channels.fetch(activeWar.codiciChannelId) as TextChannel | null;
+  if (!channel) return;
+  const own = country(activeWar.ownCountry)!;
+  const playerTotals = new Map<string, number>();
+  for (const point of activeWar.points) {
+    if (point.side === "own" && point.player) playerTotals.set(point.player, (playerTotals.get(point.player) ?? 0) + 1);
+  }
+  const max = Math.max(0, ...playerTotals.values());
+  const lines = [...playerTotals.entries()].map(([player, total]) => {
+    const crown = total === max && max > 0 ? " 👑" : "";
+    const results = activeWar!.points.filter(p => p.side === "own" && p.player === player)
+      .map(p => `1-0 ${p.map}`).join(", ");
+    return `**${player}${crown}:** ${results}`;
+  });
+  const content = `## ${own.flag} ${own.name} — Codici VS\n${lines.length ? lines.join("\n") : "_Nessun punto della tua selection._"}`;
+  const message = await channel.messages.fetch(activeWar.codiciMessageId);
+  await message.edit({ content });
+}
+
+async function showMapMenu(interaction: Interaction, userId: string) {
+  const menu = new StringSelectMenuBuilder().setCustomId("point:map").setPlaceholder("Seleziona la mappa")
+    .addOptions(MAPS.map(map => ({ label: map, value: map, emoji: config.mapEmojiIds[map] ? { id: config.mapEmojiIds[map] } : undefined })));
+  const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
+  if (interaction.isButton() || interaction.isStringSelectMenu()) {
+    await interaction.reply({ content: "Scegli la mappa del punto:", components: [row], ephemeral: true });
+  }
+}
+
+async function startWar(interaction: ChatInputCommandInteraction) {
+  if (!isManager(interaction)) {
+    await interaction.reply({ content: "Non hai il ruolo necessario per avviare una War.", ephemeral: true });
+    return;
+  }
+  if (activeWar) {
+    await interaction.reply({ content: "C'è già una War attiva. Pubblicala prima di avviarne un'altra.", ephemeral: true });
+    return;
+  }
+  setupSessions.set(interaction.user.id, { step: "own", page: 0 });
+  await interaction.reply({ embeds: [setupEmbed(interaction.user.id)], components: countryMenu(interaction.user.id), ephemeral: true });
+}
+
+async function onCountrySelect(interaction: StringSelectMenuInteraction) {
+  const session = setupSessions.get(interaction.user.id);
+  if (!session) return interaction.reply({ content: "Sessione scaduta. Usa di nuovo /startwar.", ephemeral: true });
+  const selected = interaction.values[0];
+  if (session.step === "own") {
+    session.ownCountry = selected;
+    session.step = "opponent";
+    session.page = 0;
+    await interaction.update({ embeds: [setupEmbed(interaction.user.id)], components: countryMenu(interaction.user.id) });
+    return;
+  }
+  if (selected === session.ownCountry) {
+    await interaction.reply({ content: "Le due selection devono essere diverse.", ephemeral: true });
+    return;
+  }
+  const controlChannel = await client.channels.fetch(config.channels.control) as TextChannel | null;
+  const codiciChannel = await client.channels.fetch(config.channels.codici) as TextChannel | null;
+  if (!controlChannel?.isTextBased() || !codiciChannel?.isTextBased()) {
+    await interaction.reply({ content: "Controlla gli ID dei canali nel file .env.", ephemeral: true });
+    setupSessions.delete(interaction.user.id);
+    return;
+  }
+  const war: War = {
+    ownCountry: session.ownCountry!,
+    opponentCountry: selected,
+    ownScore: 0,
+    opponentScore: 0,
+    points: [],
+    controlMessageId: "",
+    codiciMessageId: "",
+    controlChannelId: controlChannel.id,
+    codiciChannelId: codiciChannel.id,
+    published: false,
+  };
+  setActiveWar(war);
+  const panel = await controlChannel.send({ embeds: [panelEmbed(war)], components: controlRows() });
+  war.controlMessageId = panel.id;
+  const codici = await codiciChannel.send({ content: `## ${country(war.ownCountry)!.flag} ${country(war.ownCountry)!.name} — Codici VS\n_Nessun punto registrato._` });
+  war.codiciMessageId = codici.id;
+  setupSessions.delete(interaction.user.id);
+  await interaction.update({ content: "✅ War avviata! Il pannello è stato pubblicato nel canale di controllo.", embeds: [], components: [] });
+}
+
+async function showPointPicker(interaction: ButtonInteraction, mode: "edit" | "remove") {
+  if (!activeWar || !activeWar.points.length) {
+    await interaction.reply({ content: "Non ci sono punti da modificare.", ephemeral: true });
+    return;
+  }
+  const options = activeWar.points.slice(-25).map((p, i, arr) => {
+    const absoluteIndex = activeWar!.points.length - arr.length + i;
+    const label = `#${absoluteIndex + 1} ${p.side === "own" ? p.player ?? "Tua selection" : "Avversari"} • ${p.map}`;
+    return { label: label.slice(0, 100), value: String(absoluteIndex) };
+  });
+  const menu = new StringSelectMenuBuilder().setCustomId(`point:${mode}`).setPlaceholder("Seleziona il punto").addOptions(options);
+  await interaction.reply({ content: mode === "edit" ? "Quale punto vuoi modificare?" : "Quale punto vuoi rimuovere?", components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)], ephemeral: true });
+}
+
+async function openEditModal(interaction: StringSelectMenuInteraction, index: number) {
+  const point = activeWar!.points[index];
+  const modal = new ModalBuilder().setCustomId(`point:editmodal:${index}`).setTitle("Modifica punto");
+  const side = new TextInputBuilder().setCustomId("side").setLabel("Lato: own oppure opponent").setStyle(TextInputStyle.Short).setValue(point.side).setRequired(true);
+  const player = new TextInputBuilder().setCustomId("player").setLabel("Nickname (vuoto se avversari)").setStyle(TextInputStyle.Short).setValue(point.player ?? "").setRequired(false);
+  const map = new TextInputBuilder().setCustomId("map").setLabel("Nome esatto della mappa").setStyle(TextInputStyle.Short).setValue(point.map).setRequired(true);
+  modal.addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(side),
+    new ActionRowBuilder<TextInputBuilder>().addComponents(player),
+    new ActionRowBuilder<TextInputBuilder>().addComponents(map),
+  );
+  await interaction.showModal(modal);
+}
+
+async function handleInteraction(interaction: Interaction) {
+  if (interaction.isChatInputCommand() && interaction.commandName === "startwar") return startWar(interaction);
+
+  if (interaction.isButton()) {
+    if (interaction.customId.startsWith("setup:page:")) {
+      const [, , step, direction] = interaction.customId.split(":");
+      const session = setupSessions.get(interaction.user.id);
+      if (!session || session.step !== step) return interaction.reply({ content: "Sessione scaduta.", ephemeral: true });
+      const maxPage = Math.ceil(COUNTRIES.length / PAGE_SIZE) - 1;
+      session.page = Math.max(0, Math.min(maxPage, session.page + (direction === "next" ? 1 : -1)));
+      return interaction.update({ embeds: [setupEmbed(interaction.user.id)], components: countryMenu(interaction.user.id) });
+    }
+    if (interaction.customId.startsWith("war:")) {
+      if (!isManager(interaction)) return interaction.reply({ content: "Non sei autorizzato a gestire la War.", ephemeral: true });
+      if (!activeWar || activeWar.published) return interaction.reply({ content: "Nessuna War modificabile.", ephemeral: true });
+      if (interaction.customId === "war:add") {
+        const menu = new StringSelectMenuBuilder().setCustomId("point:side").setPlaceholder("Chi ha segnato?")
+          .addOptions({ label: "La mia selection", value: "own" }, { label: "Avversari", value: "opponent" });
+        return interaction.reply({ content: "Seleziona chi ha segnato:", components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)], ephemeral: true });
+      }
+      if (interaction.customId === "war:edit") return showPointPicker(interaction, "edit");
+      if (interaction.customId === "war:remove") return showPointPicker(interaction, "remove");
+      if (interaction.customId === "war:publish") {
+        const channel = await client.channels.fetch(config.channels.publish) as TextChannel | null;
+        if (!channel) return interaction.reply({ content: "Canale publish non trovato.", ephemeral: true });
+        const own = country(activeWar.ownCountry)!;
+        const opponent = country(activeWar.opponentCountry)!;
+        const history = scores(activeWar.points);
+        const lines = history.map((p, i) => `${i + 1}. ${p.side === "own" ? `${own.flag} ${p.player ?? own.name}` : `${opponent.flag} ${opponent.name}`} — **${p.ownScore}-${p.opponentScore}** — ${mapEmoji(p.map)} \`${p.map}\``);
+        await channel.send({ embeds: [new EmbedBuilder().setTitle("🏁 WAR CONCLUSA").setDescription(`${own.flag} **${own.name}** ${activeWar.ownScore} - ${activeWar.opponentScore} ${opponent.flag} **${opponent.name}**\n**Data:** <t:${Math.floor(Date.now()/1000)}:F>\n\n${lines.join("\n") || "_Nessun punto registrato._"}`).setColor(0x57f287)] });
+        activeWar.published = true;
+        await updatePanel();
+        return interaction.reply({ content: "✅ Risultato pubblicato.", ephemeral: true });
+      }
+    }
+    if (interaction.customId === "point:manual") {
+      const modal = new ModalBuilder().setCustomId("point:playermodal").setTitle("Inserisci nickname");
+      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("player").setLabel("Nickname del giocatore").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(32)));
+      return interaction.showModal(modal);
+    }
+  }
+
+  if (interaction.isStringSelectMenu()) {
+    if (interaction.customId.startsWith("setup:country:")) return onCountrySelect(interaction);
+    if (interaction.customId === "point:side") {
+      const side = interaction.values[0] as "own" | "opponent";
+      pointSessions.set(interaction.user.id, { side, player: null });
+      if (side === "opponent") {
+        await interaction.update({ content: "Avversari selezionati. Ora scegli la mappa:", components: [] });
+        return showMapMenu(interaction, interaction.user.id);
+      }
+      if (config.players.length) {
+        const options = config.players.slice(0, 24).map(p => ({ label: p.slice(0, 100), value: p }));
+        options.push({ label: "Inserisci nickname manualmente", value: "__manual__" });
+        const menu = new StringSelectMenuBuilder().setCustomId("point:player").setPlaceholder("Seleziona il giocatore").addOptions(options);
+        return interaction.update({ content: "Chi ha segnato?", components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)] });
+      }
+      return interaction.update({ content: "Inserisci il nickname:", components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("point:manual").setLabel("Inserisci nickname").setStyle(ButtonStyle.Primary))] });
+    }
+    if (interaction.customId === "point:player") {
+      if (interaction.values[0] === "__manual__") return interaction.showModal(new ModalBuilder().setCustomId("point:playermodal").setTitle("Inserisci nickname").addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("player").setLabel("Nickname del giocatore").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(32))));
+      pointSessions.set(interaction.user.id, { ...pointSessions.get(interaction.user.id), player: interaction.values[0] });
+      await interaction.update({ content: `Giocatore: **${interaction.values[0]}**. Scegli la mappa:`, components: [] });
+      return showMapMenu(interaction, interaction.user.id);
+    }
+    if (interaction.customId === "point:map") {
+      const session = pointSessions.get(interaction.user.id);
+      if (!activeWar || !session?.side) return interaction.reply({ content: "Sessione punto scaduta.", ephemeral: true });
+      const map = interaction.values[0] as MapName;
+      const point: WarPoint = { id: Date.now(), side: session.side, player: session.side === "own" ? session.player ?? null : null, map, ownScore: 0, opponentScore: 0, createdAt: Date.now() };
+      activeWar.points.push(point);
+      activeWar.ownScore += point.side === "own" ? 1 : 0;
+      activeWar.opponentScore += point.side === "opponent" ? 1 : 0;
+      pointSessions.delete(interaction.user.id);
+      await interaction.update({ content: "✅ Punto registrato.", components: [] });
+      await updatePanel();
+      return;
+    }
+    if (interaction.customId === "point:remove") {
+      if (!isManager(interaction) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
+      const index = Number(interaction.values[0]);
+      activeWar.points.splice(index, 1);
+      activeWar.ownScore = activeWar.points.filter(p => p.side === "own").length;
+      activeWar.opponentScore = activeWar.points.filter(p => p.side === "opponent").length;
+      await interaction.update({ content: "✅ Punto rimosso.", components: [] });
+      await updatePanel();
+      return;
+    }
+    if (interaction.customId === "point:edit") {
+      if (!isManager(interaction) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
+      return openEditModal(interaction, Number(interaction.values[0]));
+    }
+  }
+
+  if (interaction.isModalSubmit()) {
+    if (interaction.customId === "point:playermodal") {
+      const player = interaction.fields.getTextInputValue("player").trim();
+      pointSessions.set(interaction.user.id, { ...pointSessions.get(interaction.user.id), player });
+      const menu = new StringSelectMenuBuilder().setCustomId("point:map").setPlaceholder("Seleziona la mappa")
+        .addOptions(MAPS.map(map => ({ label: map, value: map, emoji: config.mapEmojiIds[map] ? { id: config.mapEmojiIds[map] } : undefined })));
+      return interaction.reply({ content: `Giocatore: **${player}**. Scegli la mappa:`, components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)], ephemeral: true });
+    }
+    if (interaction.customId.startsWith("point:editmodal:")) {
+      if (!isManager(interaction) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
+      const index = Number(interaction.customId.split(":").at(-1));
+      const point = activeWar.points[index];
+      if (!point) return interaction.reply({ content: "Punto non trovato.", ephemeral: true });
+      const side = interaction.fields.getTextInputValue("side").trim().toLowerCase();
+      const player = interaction.fields.getTextInputValue("player").trim();
+      const map = interaction.fields.getTextInputValue("map").trim();
+      if (!(["own", "opponent"] as string[]).includes(side) || !MAPS.includes(map as MapName) || (side === "own" && !player)) {
+        return interaction.reply({ content: "Dati non validi. Usa side own/opponent, una mappa esatta e un nickname per own.", ephemeral: true });
+      }
+      point.side = side as "own" | "opponent";
+      point.player = point.side === "own" ? player : null;
+      point.map = map as MapName;
+      activeWar.ownScore = activeWar.points.filter(p => p.side === "own").length;
+      activeWar.opponentScore = activeWar.points.filter(p => p.side === "opponent").length;
+      await interaction.reply({ content: "✅ Punto modificato.", ephemeral: true });
+      await updatePanel();
+    }
+  }
+}
+
+client.on(Events.InteractionCreate, interaction => {
+  void handleInteraction(interaction).catch(async error => {
+    console.error(error);
+    if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
+      await interaction.reply({ content: "Si è verificato un errore. Controlla la configurazione e i permessi del bot.", ephemeral: true }).catch(() => undefined);
+    }
+  });
+});
+
+client.once(Events.ClientReady, ready => {
+  console.log(`Logged in as ${ready.user.tag}`);
+});
+
+await client.login(config.token);
