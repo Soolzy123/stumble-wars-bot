@@ -54,9 +54,16 @@ function setupEmbed(userId: string) {
   return new EmbedBuilder().setTitle("⚔️ Start War").setDescription(`${title}\nPagina ${session.page + 1}/${Math.ceil(COUNTRIES.length / PAGE_SIZE)}`);
 }
 
+function customEmoji(map: string): { name: string; id: string } | undefined {
+  const raw = config.mapEmojis[map];
+  if (!raw) return undefined;
+  const match = raw.match(/^(?:<:)?([a-zA-Z0-9_]{2,32}):(\d{17,20})(?:>)?$/);
+  return match ? { name: match[1], id: match[2] } : undefined;
+}
+
 function mapEmoji(map: string): string {
-  const id = config.mapEmojiIds[map];
-  return id ? `<:${map}:${id}>` : "🗺️";
+  const emoji = customEmoji(map);
+  return emoji ? `<:${emoji.name}:${emoji.id}>` : "🗺️";
 }
 
 function scores(points: WarPoint[]) {
@@ -128,7 +135,7 @@ async function updateCodici() {
 
 async function showMapMenu(interaction: Interaction, userId: string) {
   const menu = new StringSelectMenuBuilder().setCustomId("point:map").setPlaceholder("Seleziona la mappa")
-    .addOptions(MAPS.map(map => ({ label: map, value: map, emoji: config.mapEmojiIds[map] ? { id: config.mapEmojiIds[map] } : undefined })));
+    .addOptions(MAPS.map(map => ({ label: map, value: map, emoji: customEmoji(map) })));
   const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
   if (interaction.isRepliable()) {
     const payload = { content: "Scegli la mappa del punto:", components: [row], ephemeral: true };
@@ -300,7 +307,7 @@ async function handleInteraction(interaction: Interaction) {
       return;
     }
     if (interaction.customId === "point:remove") {
-      if (!isManager(interaction) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
+      if (!(await isManager(interaction)) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
       const index = Number(interaction.values[0]);
       activeWar.points.splice(index, 1);
       activeWar.ownScore = activeWar.points.filter(p => p.side === "own").length;
@@ -310,7 +317,7 @@ async function handleInteraction(interaction: Interaction) {
       return;
     }
     if (interaction.customId === "point:edit") {
-      if (!isManager(interaction) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
+      if (!(await isManager(interaction)) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
       return openEditModal(interaction, Number(interaction.values[0]));
     }
   }
@@ -320,11 +327,11 @@ async function handleInteraction(interaction: Interaction) {
       const player = interaction.fields.getTextInputValue("player").trim();
       pointSessions.set(interaction.user.id, { ...pointSessions.get(interaction.user.id), player });
       const menu = new StringSelectMenuBuilder().setCustomId("point:map").setPlaceholder("Seleziona la mappa")
-        .addOptions(MAPS.map(map => ({ label: map, value: map, emoji: config.mapEmojiIds[map] ? { id: config.mapEmojiIds[map] } : undefined })));
+        .addOptions(MAPS.map(map => ({ label: map, value: map, emoji: customEmoji(map) })));
       return interaction.reply({ content: `Giocatore: **${player}**. Scegli la mappa:`, components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)], ephemeral: true });
     }
     if (interaction.customId.startsWith("point:editmodal:")) {
-      if (!isManager(interaction) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
+      if (!(await isManager(interaction)) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
       const index = Number(interaction.customId.split(":").at(-1));
       const point = activeWar.points[index];
       if (!point) return interaction.reply({ content: "Punto non trovato.", ephemeral: true });
