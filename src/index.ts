@@ -277,8 +277,19 @@ _Nessun punto registrato._` });
     await Promise.all([panel.delete().catch(() => undefined), codici.delete().catch(() => undefined)]);
     throw error;
   }
-  await withLineupLock(() => updateLineup());
-  await interaction.reply({ content: "✅ War avviata! Il pannello è stato pubblicato nel canale di controllo.", ephemeral: true });
+  let lineupWarning = false;
+  try {
+    await withLineupLock(() => updateLineup());
+  } catch (error) {
+    lineupWarning = true;
+    console.error("War started, but the VS lineup could not be refreshed:", error);
+  }
+  await interaction.reply({
+    content: lineupWarning
+      ? "✅ War avviata, ma non sono riuscito ad aggiornare la Line Up. Il pannello War è attivo: controlla i permessi del bot in #codici-vs."
+      : "✅ War avviata! Il pannello è stato pubblicato nel canale di controllo.",
+    ephemeral: true,
+  });
 }
 
 async function showPointPicker(interaction: ButtonInteraction, mode: "edit" | "remove") {
