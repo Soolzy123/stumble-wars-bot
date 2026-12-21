@@ -612,6 +612,8 @@ client.on(Events.InteractionCreate, interaction => {
 
 client.once(Events.ClientReady, ready => {
   console.log(`Logged in as ${ready.user.tag}`);
+  void withLineupLock(() => updateLineup(true))
+    .catch(error => console.error("Could not restore the VS lineup:", error));
   if (activeWar) {
     void updatePanel().catch(error => console.error("Could not restore the active war panel:", error));
   }
