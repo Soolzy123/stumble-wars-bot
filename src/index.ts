@@ -380,8 +380,10 @@ client.on(Events.MessageCreate, async message => {
   try {
     // Nickname replies are collected privately, never in the public server channel.
     if (!message.guild) {
-      const promptMessageId = pendingNicknamePrompts.get(message.author.id);
-      if (!promptMessageId || message.reference?.messageId !== promptMessageId) return;
+      // After .vs, accept the next plain DM from this user; Discord reply references
+      // are unreliable across clients, so registration must not depend on them.
+      const hasPendingPrompt = pendingNicknamePrompts.has(message.author.id);
+      if (!hasPendingPrompt) return;
       const nickname = message.content.trim();
       if (!nickname || nickname.length > 32) {
         await message.reply("🇮🇹 Il nickname deve contenere da 1 a 32 caratteri. Riprova.\n🇬🇧 Your nickname must contain 1–32 characters. Please try again.");
@@ -429,7 +431,7 @@ client.on(Events.MessageCreate, async message => {
       await target.roles.add(role, `VS role assigned by ${message.author.tag}`);
       try {
         const prompt = await target.send(
-          "🇮🇹 **Registrazione nickname VS**\nHai ricevuto il ruolo VS! Clicca su **Rispondi** a questo messaggio. Quando compare la barra di scrittura con il messaggio citato, digita lì il tuo nickname in game e invia. Mandalo in un unico messaggio.\n\n🇬🇧 **VS nickname registration**\nYou've received the VS role! Click **Reply** on this message. When the typing bar appears with this message quoted, type your in-game nickname there and send it. Send it in one message."
+          "🇮🇹 **Registrazione nickname VS**\nHai ricevuto il ruolo VS! Invia semplicemente un nuovo messaggio in questa chat privata con il tuo nickname in game. Non serve usare Rispondi. Mandalo in un unico messaggio (massimo 32 caratteri).\n\n🇬🇧 **VS nickname registration**\nYou've received the VS role! Simply send a new message in this DM with your in-game nickname. You do not need to use Reply. Send it in one message (maximum 32 characters)."
         );
         pendingNicknamePrompts.set(target.id, prompt.id);
       } catch {
