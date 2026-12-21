@@ -19,4 +19,4 @@ Discord bot for managing Stumble Guys clan wars.
 Never commit `.env` or share your bot token.
 
 ## Important
-War data is held in memory only. An active war and its history are lost when the process restarts. This bot is not a 24/7 host; it must be run on an always-on hosting service to stay online.
+Active war data and the VS lineup are saved locally in `data/war.json` and `data/lineup.json`, so they survive a normal bot restart in the same workspace. These files are intentionally ignored by Git and are not uploaded to the repository. If you delete or recreate the Codespace/workspace, local data may be lost: keep a private backup or use persistent storage. The bot must still run on an always-on host to stay online 24/7.
