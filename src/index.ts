@@ -25,6 +25,7 @@ import { activeWar, loadActiveWar, pointSessions, saveActiveWar, setActiveWar, t
 import { lineupData, loadLineup, saveLineup, withLineupLock } from "./lineup.js";
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
+const publishingWars = new Set<string>();
 
 async function isManagerMessage(message: import("discord.js").Message): Promise<boolean> {
   if (!message.guild) return false;
@@ -345,17 +346,34 @@ async function handleInteraction(interaction: Interaction) {
       if (interaction.customId === "war:edit") return showPointPicker(interaction, "edit");
       if (interaction.customId === "war:remove") return showPointPicker(interaction, "remove");
       if (interaction.customId === "war:publish") {
-        const channel = await client.channels.fetch(config.channels.publish) as TextChannel | null;
-        if (!channel) return interaction.reply({ content: "Canale publish non trovato.", ephemeral: true });
-        const own = country(activeWar.ownCountry)!;
-        const opponent = country(activeWar.opponentCountry)!;
-        const history = scores(activeWar.points);
-        const lines = history.map((p, i) => `${i + 1}. ${p.side === "own" ? `${own.flag} ${escapeMarkdown(p.player ?? own.name)}` : `${opponent.flag} ${opponent.name}`} — **${p.ownScore}-${p.opponentScore}** — ${mapEmoji(p.map)} \`${p.map}\``);
-        await channel.send({ embeds: [new EmbedBuilder().setTitle("🏁 WAR CONCLUSA").setDescription(`${own.flag} **${own.name}** ${activeWar.ownScore} - ${activeWar.opponentScore} ${opponent.flag} **${opponent.name}**\n**Data:** <t:${Math.floor(Date.now()/1000)}:F>\n\n${lines.join("\n") || "_Nessun punto registrato._"}`).setColor(0x57f287)] });
-        activeWar.published = true;
-        await saveActiveWar();
-        await updatePanel();
-        return interaction.reply({ content: "✅ Risultato pubblicato.", ephemeral: true });
+        const publishKey = activeWar.controlMessageId;
+        if (publishingWars.has(publishKey)) {
+          return interaction.reply({ content: "Pubblicazione già in corso. Attendi qualche secondo.", ephemeral: true });
+        }
+        publishingWars.add(publishKey);
+        let messageSent = false;
+        try {
+          const channel = await client.channels.fetch(config.channels.publish) as TextChannel | null;
+          if (!channel) return interaction.reply({ content: "Canale publish non trovato.", ephemeral: true });
+          const own = country(activeWar.ownCountry)!;
+          const opponent = country(activeWar.opponentCountry)!;
+          const history = scores(activeWar.points);
+          const lines = history.map((p, i) => `${i + 1}. ${p.side === "own" ? `${own.flag} ${escapeMarkdown(p.player ?? own.name)}` : `${opponent.flag} ${opponent.name}`} — **${p.ownScore}-${p.opponentScore}** — ${mapEmoji(p.map)} \`${p.map}\``);
+          await channel.send({ embeds: [new EmbedBuilder().setTitle("🏁 WAR CONCLUSA").setDescription(`${own.flag} **${own.name}** ${activeWar.ownScore} - ${activeWar.opponentScore} ${opponent.flag} **${opponent.name}**\\n**Data:** <t:${Math.floor(Date.now()/1000)}:F>\\n\\n${lines.join("\\n") || "_Nessun punto registrato._"}`).setColor(0x57f287)] });
+          messageSent = true;
+          activeWar.published = true;
+          await saveActiveWar();
+          await updatePanel();
+          return interaction.reply({ content: "✅ Risultato pubblicato.", ephemeral: true });
+        } catch (error) {
+          if (!messageSent) {
+            activeWar.published = false;
+            await saveActiveWar().catch(() => undefined);
+          }
+          throw error;
+        } finally {
+          publishingWars.delete(publishKey);
+        }
       }
     }
     if (interaction.customId === "point:manual") {
