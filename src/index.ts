@@ -142,7 +142,7 @@ function panelEmbed(war: War) {
     .setColor(0x5865f2)
     .setTitle("⚔️ CLAN WAR")
     .setDescription(`${own.flag} **${own.name}**  vs  ${opponent.flag} **${opponent.name}**\n\n## ${war.ownScore} - ${war.opponentScore}\n\n${history.length ? history.join("\n") : "_Nessun punto registrato._"}`)
-    .setFooter({ text: "Pannello di gestione • I dati si perdono al riavvio del bot" });
+    .setFooter({ text: "Pannello di gestione • Salvataggio automatico attivo" });
 }
 
 function controlRows(disabled = false) {
@@ -428,9 +428,11 @@ async function handleInteraction(interaction: Interaction) {
           await interaction.reply({ content: "⛔ Non hai più il ruolo VS. Chiedi allo staff di assegnartelo di nuovo.\n🇬🇧 You no longer have the VS role. Ask staff to assign it again.", ephemeral: true });
           return;
         }
-        lineupData.players[interaction.user.id] = { nickname, discordTag: interaction.user.tag };
-        await saveLineup();
-        await updateLineup(true);
+        await withLineupLock(async () => {
+          lineupData.players[interaction.user.id] = { nickname, discordTag: interaction.user.tag };
+          await saveLineup();
+          await updateLineup(true);
+        });
         await interaction.reply({ content: `✅ Nickname registrato: **${nickname}**.\n🇬🇧 Your in-game nickname has been registered!`, ephemeral: true });
       } catch (error) {
         console.error("VS nickname modal error:", error);
