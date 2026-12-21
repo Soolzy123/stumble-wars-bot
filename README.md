@@ -13,8 +13,11 @@ Discord bot for managing Stumble Guys clan wars.
 3. Add role IDs to the role lists. At least one Organizer, Admin or Owner role is required.
 4. Optionally add player nicknames and map emoji IDs.
 5. Run `npm install`.
-6. Run `npm run register` once to register the slash command in the configured server.
-7. Run `npm start`.
+6. Run `npm run build` to compile the TypeScript source.
+7. Run `npm run register` once to register the slash command in the configured server.
+8. Run `npm start` to start the compiled bot.
+
+For development in Codespaces, use `npm run dev` after installing dependencies. Keep that process running while you want the bot online.
 
 Never commit `.env` or share your bot token.
 
