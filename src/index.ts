@@ -26,6 +26,7 @@ import { lineupData, loadLineup, saveLineup, withLineupLock } from "./lineup.js"
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
 const publishingWars = new Set<string>();
+let warStartInProgress = false;
 
 async function isManagerMessage(message: import("discord.js").Message): Promise<boolean> {
   if (!message.guild) return false;
@@ -218,6 +219,12 @@ async function showMapMenu(interaction: Interaction, userId: string) {
 }
 
 async function startWar(interaction: ChatInputCommandInteraction) {
+  if (warStartInProgress) {
+    await interaction.reply({ content: "Un'altra War è già in fase di avvio. Attendi qualche secondo.", ephemeral: true });
+    return;
+  }
+  warStartInProgress = true;
+  try {
   if (!(await isManager(interaction))) {
     await interaction.reply({ content: "Non hai il ruolo necessario per avviare una War.", ephemeral: true });
     return;
@@ -290,8 +297,10 @@ _Nessun punto registrato._` });
       : "✅ War avviata! Il pannello è stato pubblicato nel canale di controllo.",
     ephemeral: true,
   });
+  } finally {
+    warStartInProgress = false;
+  }
 }
-
 async function showPointPicker(interaction: ButtonInteraction, mode: "edit" | "remove") {
   if (!activeWar || !activeWar.points.length) {
     await interaction.reply({ content: "Non ci sono punti da modificare.", ephemeral: true });
