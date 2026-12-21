@@ -161,12 +161,18 @@ function controlRows(disabled = false) {
 async function updatePanel() {
   if (!activeWar) return;
   const channel = await client.channels.fetch(activeWar.controlChannelId) as TextChannel | null;
-  if (!channel) return;
-  const message = await channel.messages.fetch(activeWar.controlMessageId);
-  await message.edit({ embeds: [panelEmbed(activeWar)], components: controlRows(activeWar.published) });
+  if (!channel?.isTextBased()) throw new Error("Il canale del pannello War non è disponibile.");
+  try {
+    const message = await channel.messages.fetch(activeWar.controlMessageId);
+    await message.edit({ embeds: [panelEmbed(activeWar)], components: controlRows(activeWar.published) });
+  } catch (error) {
+    if (!isUnknownMessageError(error)) throw error;
+    const recreated = await channel.send({ embeds: [panelEmbed(activeWar)], components: controlRows(activeWar.published) });
+    activeWar.controlMessageId = recreated.id;
+    await saveActiveWar();
+  }
   await updateCodici();
 }
-
 async function updateCodici() {
   if (!activeWar) return;
   const channel = await client.channels.fetch(activeWar.codiciChannelId) as TextChannel | null;
@@ -187,9 +193,17 @@ async function updateCodici() {
       }).join(", ");
     return `**${escapeMarkdown(player)}${crown}:** ${results}`;
   });
-  const content = `## ${own.flag} ${own.name} — Codici VS\n${lines.length ? lines.join("\n") : "_Nessun punto della tua selection._"}`;
-  const message = await channel.messages.fetch(activeWar.codiciMessageId);
-  await message.edit({ content });
+  const content = `## ${own.flag} ${own.name} — Codici VS
+${lines.length ? lines.join("\n") : "_Nessun punto della tua selection._"}`;
+  try {
+    const message = await channel.messages.fetch(activeWar.codiciMessageId);
+    await message.edit({ content });
+  } catch (error) {
+    if (!isUnknownMessageError(error)) throw error;
+    const recreated = await channel.send({ content });
+    activeWar.codiciMessageId = recreated.id;
+    await saveActiveWar();
+  }
 }
 
 async function showMapMenu(interaction: Interaction, userId: string) {
