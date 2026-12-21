@@ -416,7 +416,7 @@ async function handleInteraction(interaction: Interaction) {
       return;
     }
     if (interaction.customId === "point:edit") {
-      if (!(await isManager(interaction)) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
+      if (!(await isManager(interaction)) || !activeWar || activeWar.published) return interaction.reply({ content: "Non autorizzato o War non più modificabile.", ephemeral: true });
       const pointId = interaction.values[0];
       if (!activeWar.points.some(point => point.id === pointId)) {
         return interaction.reply({ content: "Questo punto non esiste più. Riapri il menu e riprova.", ephemeral: true });
