@@ -11,6 +11,7 @@ import {
   StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
+  escapeMarkdown,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type Interaction,
@@ -63,7 +64,7 @@ async function updateLineup(createIfMissing = false) {
     ? `${selectedCountry.flag} ${selectedCountry.name} • VS LINE UP`
     : "🏆 STUMBLE WARS • VS LINE UP";
   const rosterLines = players.map(([, player], index) =>
-    `**${String(index + 1).padStart(2, "0")}**　${player.nickname}`
+    `**${String(index + 1).padStart(2, "0")}**　${escapeMarkdown(player.nickname)}`
   );
   const rosterFields = rosterLines.length
     ? Array.from({ length: Math.ceil(rosterLines.length / 15) }, (_, index) => ({
@@ -240,7 +241,7 @@ async function startWar(interaction: ChatInputCommandInteraction) {
   war.controlMessageId = panel.id;
   const codici = await codiciChannel.send({ content: `## ${country(war.ownCountry)!.flag} ${country(war.ownCountry)!.name} — Codici VS\n_Nessun punto registrato._` });
   war.codiciMessageId = codici.id;
-  await updateLineup();
+  await withLineupLock(() => updateLineup());
   await interaction.reply({ content: "✅ War avviata! Il pannello è stato pubblicato nel canale di controllo.", ephemeral: true });
 }
 
@@ -394,6 +395,10 @@ async function handleInteraction(interaction: Interaction) {
       const recipientId = interaction.customId.slice("vs:nickname-modal:".length);
       if (interaction.user.id !== recipientId) {
         await interaction.reply({ content: "Questa registrazione non appartiene al tuo account. / This registration does not belong to your account.", ephemeral: true });
+        return;
+      }
+      if (interaction.inGuild()) {
+        await interaction.reply({ content: "La registrazione è disponibile solo nel DM inviato dal bot. / Registration is only available in the bot's DM.", ephemeral: true });
         return;
       }
       const nickname = interaction.fields.getTextInputValue("nickname").trim();
