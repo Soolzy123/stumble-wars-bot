@@ -38,25 +38,34 @@ async function updateLineup() {
 
   const players = Object.entries(lineupData.players)
     .sort((a, b) => a[1].nickname.localeCompare(b[1].nickname, undefined, { sensitivity: "base" }));
-  const header = activeWar
-    ? `📋 LINE UP ${country(activeWar.ownCountry)?.flag ?? ""} ${country(activeWar.ownCountry)?.name ?? "VS"}`
-    : "📋 LINE UP — VS";
-  const body = players.length
-    ? players.map(([, player], index) => `${index + 1}. ${player.nickname}`).join("\n")
-    : "_Nessun giocatore registrato / No players registered._";
-  const content = `## ${header}\n${body}`;
+  const selectedCountry = activeWar ? country(activeWar.ownCountry) : null;
+  const title = selectedCountry
+    ? `${selectedCountry.flag} ${selectedCountry.name} • VS LINE UP`
+    : "🏆 STUMBLE WARS • VS LINE UP";
+  const roster = players.length
+    ? players.map(([, player], index) => `**${String(index + 1).padStart(2, "0")}**　${player.nickname}`)
+    : "_Nessun giocatore registrato al momento._\n_There are no registered players yet._";
 
+  const embed = new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setTitle(title)
+    .setDescription("**PLAYER ROSTER**\nLa formazione ufficiale dei giocatori VS.")
+    .addFields({ name: `👥 GIOCATORI • ${players.length}`, value: roster.slice(0, 1024) })
+    .setFooter({ text: "STUMBLE WARS  •  Line Up aggiornata automaticamente" })
+    .setTimestamp();
+
+  // Keep the roster in one persistent Discord message: edit it, never post a new one per registration.
   if (lineupData.messageId) {
     try {
       const existing = await channel.messages.fetch(lineupData.messageId);
-      await existing.edit({ content });
+      await existing.edit({ content: null, embeds: [embed] });
       return;
     } catch {
       lineupData.messageId = null;
     }
   }
 
-  const created = await channel.send({ content });
+  const created = await channel.send({ embeds: [embed] });
   lineupData.messageId = created.id;
   await saveLineup();
 }
@@ -444,6 +453,8 @@ client.on(Events.InteractionCreate, interaction => {
 
 client.once(Events.ClientReady, ready => {
   console.log(`Logged in as ${ready.user.tag}`);
+  void updateLineup().catch(error => console.error("Line Up startup update error:", error));
 });
 
+await loadLineup();
 await client.login(config.token);
