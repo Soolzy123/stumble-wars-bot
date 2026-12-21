@@ -176,7 +176,7 @@ async function updatePanel() {
 async function updateCodici() {
   if (!activeWar) return;
   const channel = await client.channels.fetch(activeWar.codiciChannelId) as TextChannel | null;
-  if (!channel) return;
+  if (!channel?.isTextBased()) throw new Error("Il canale Codici VS non è disponibile.");
   const own = country(activeWar.ownCountry)!;
   const playerTotals = new Map<string, number>();
   for (const point of activeWar.points) {
@@ -197,10 +197,10 @@ async function updateCodici() {
 ${lines.length ? lines.join("\n") : "_Nessun punto della tua selection._"}`;
   try {
     const message = await channel.messages.fetch(activeWar.codiciMessageId);
-    await message.edit({ content });
+    await message.edit({ content, allowedMentions: { parse: [] } });
   } catch (error) {
     if (!isUnknownMessageError(error)) throw error;
-    const recreated = await channel.send({ content });
+    const recreated = await channel.send({ content, allowedMentions: { parse: [] } });
     activeWar.codiciMessageId = recreated.id;
     await saveActiveWar();
   }
