@@ -23,7 +23,7 @@ import { activeWar, pointSessions, setActiveWar, type War, type WarPoint } from 
 import { lineupData, loadLineup, saveLineup } from "./lineup.js";
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent], partials: [Partials.Channel] });
-const pendingNicknameUsers = new Set<string>();
+const pendingNicknamePrompts = new Map<string, string>();
 
 async function isManagerMessage(message: import("discord.js").Message): Promise<boolean> {
   if (!message.guild) return false;
@@ -362,7 +362,8 @@ client.on(Events.MessageCreate, async message => {
   try {
     // Nickname replies are collected privately, never in the public server channel.
     if (!message.guild) {
-      if (!pendingNicknameUsers.has(message.author.id)) return;
+      const promptMessageId = pendingNicknamePrompts.get(message.author.id);
+      if (!promptMessageId || message.reference?.messageId !== promptMessageId) return;
       const nickname = message.content.trim();
       if (!nickname || nickname.length > 32) {
         await message.reply("🇮🇹 Il nickname deve contenere da 1 a 32 caratteri. Riprova.\n🇬🇧 Your nickname must contain 1–32 characters. Please try again.");
@@ -372,7 +373,7 @@ client.on(Events.MessageCreate, async message => {
         nickname,
         discordTag: message.author.tag,
       };
-      pendingNicknameUsers.delete(message.author.id);
+      pendingNicknamePrompts.delete(message.author.id);
       await saveLineup();
       await updateLineup();
       await message.reply(`✅ Nickname registrato: **${nickname}**.\n🇬🇧 Your in-game nickname has been registered!`);
@@ -408,20 +409,20 @@ client.on(Events.MessageCreate, async message => {
 
     if (command === ".vs") {
       await target.roles.add(role, `VS role assigned by ${message.author.tag}`);
-      pendingNicknameUsers.add(target.id);
       try {
-        await target.send(
-          "🇮🇹 **Registrazione nickname VS**\nHai ricevuto il ruolo VS! Rispondi a questo DM scrivendo il tuo nome in game per essere inserito nella Line Up.\n\n🇬🇧 **VS nickname registration**\nYou've received the VS role! Reply to this DM with your in-game name to be added to the Line Up."
+        const prompt = await target.send(
+          "🇮🇹 **Registrazione nickname VS**\nHai ricevuto il ruolo VS! Usa **Rispondi** a questo messaggio e scrivi il tuo nome in game in un unico messaggio.\n\n🇬🇧 **VS nickname registration**\nYou've received the VS role! Use **Reply** to this message and send your in-game name in one message."
         );
+        pendingNicknamePrompts.set(target.id, prompt.id);
       } catch {
-        pendingNicknameUsers.delete(target.id);
+        pendingNicknamePrompts.delete(target.id);
         await message.reply(`⚠️ Ruolo VS assegnato a ${target}, ma non posso inviargli DM. Deve consentire i messaggi diretti dal server.`);
       }
       return;
     }
 
     await target.roles.remove(role, `VS role removed by ${message.author.tag}`);
-    pendingNicknameUsers.delete(target.id);
+    pendingNicknamePrompts.delete(target.id);
     delete lineupData.players[target.id];
     await saveLineup();
     await updateLineup();
