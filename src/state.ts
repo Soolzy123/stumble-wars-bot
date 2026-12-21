@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { MAPS, type MapName } from "./config.js";
+import { country } from "./countries.js";
 
 export type WarPoint = {
   id: number;
@@ -48,7 +50,7 @@ export function setActiveWar(war: War | null) {
 
 export async function saveActiveWar(): Promise<void> {
   await mkdir(dirname(dataPath), { recursive: true });
-  const temporaryPath = `${dataPath}.${process.pid}.tmp`;
+  const temporaryPath = `${dataPath}.${randomUUID()}.tmp`;
   await writeFile(temporaryPath, JSON.stringify(activeWar, null, 2), "utf8");
   await rename(temporaryPath, dataPath);
 }
@@ -72,6 +74,9 @@ export async function loadActiveWar(): Promise<void> {
     ];
     if (
       requiredStrings.some(item => typeof item !== "string" || !item) ||
+      !country(value.ownCountry ?? "") ||
+      !country(value.opponentCountry ?? "") ||
+      value.ownCountry === value.opponentCountry ||
       !Array.isArray(value.points) ||
       typeof value.published !== "boolean"
     ) {
