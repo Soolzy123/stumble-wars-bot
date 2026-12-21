@@ -216,6 +216,10 @@ async function startWar(interaction: ChatInputCommandInteraction) {
     await interaction.reply({ content: "Le due selection devono essere diverse. Riprova /startwar.", ephemeral: true });
     return;
   }
+  if (!country(ownCountry) || !country(opponentCountry)) {
+    await interaction.reply({ content: "Una delle due selection non è valida. Seleziona i paesi dai suggerimenti di /startwar.", ephemeral: true });
+    return;
+  }
 
   const controlChannel = await client.channels.fetch(config.channels.control) as TextChannel | null;
   const codiciChannel = await client.channels.fetch(config.channels.codici) as TextChannel | null;
@@ -377,6 +381,9 @@ async function handleInteraction(interaction: Interaction) {
     if (interaction.customId === "point:remove") {
       if (!(await isManager(interaction)) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
       const index = Number(interaction.values[0]);
+      if (!Number.isInteger(index) || index < 0 || index >= activeWar.points.length) {
+        return interaction.reply({ content: "Questo punto non esiste più. Riapri il menu e riprova.", ephemeral: true });
+      }
       activeWar.points.splice(index, 1);
       activeWar.ownScore = activeWar.points.filter(p => p.side === "own").length;
       activeWar.opponentScore = activeWar.points.filter(p => p.side === "opponent").length;
@@ -386,7 +393,11 @@ async function handleInteraction(interaction: Interaction) {
     }
     if (interaction.customId === "point:edit") {
       if (!(await isManager(interaction)) || !activeWar) return interaction.reply({ content: "Non autorizzato.", ephemeral: true });
-      return openEditModal(interaction, Number(interaction.values[0]));
+      const index = Number(interaction.values[0]);
+      if (!Number.isInteger(index) || index < 0 || index >= activeWar.points.length) {
+        return interaction.reply({ content: "Questo punto non esiste più. Riapri il menu e riprova.", ephemeral: true });
+      }
+      return openEditModal(interaction, index);
     }
   }
 
@@ -438,7 +449,7 @@ async function handleInteraction(interaction: Interaction) {
       const side = interaction.fields.getTextInputValue("side").trim().toLowerCase();
       const player = interaction.fields.getTextInputValue("player").trim();
       const map = interaction.fields.getTextInputValue("map").trim();
-      if (!(["own", "opponent"] as string[]).includes(side) || !MAPS.includes(map as MapName) || (side === "own" && !player)) {
+      if (!(["own", "opponent"] as string[]).includes(side) || !MAPS.includes(map as MapName) || (side === "own" && (!player || player.length > 32))) {
         return interaction.reply({ content: "Dati non validi. Usa side own/opponent, una mappa esatta e un nickname per own.", ephemeral: true });
       }
       point.side = side as "own" | "opponent";
