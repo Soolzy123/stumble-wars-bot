@@ -32,7 +32,7 @@ async function isManagerMessage(message: import("discord.js").Message): Promise<
   return allowed.some(id => member.roles.cache.has(id));
 }
 
-async function updateLineup() {
+async function updateLineup(createIfMissing = false) {
   const channel = await client.channels.fetch(config.channels.codici) as TextChannel | null;
   if (!channel?.isTextBased()) return;
 
@@ -71,6 +71,8 @@ async function updateLineup() {
       lineupData.messageId = null;
     }
   }
+
+  if (!createIfMissing) return;
 
   const created = await channel.send({ embeds: [embed] });
   lineupData.messageId = created.id;
@@ -391,7 +393,7 @@ client.on(Events.MessageCreate, async message => {
       };
       pendingNicknamePrompts.delete(message.author.id);
       await saveLineup();
-      await updateLineup();
+      await updateLineup(true);
       await message.reply(`✅ Nickname registrato: **${nickname}**.\n🇬🇧 Your in-game nickname has been registered!`);
       return;
     }
@@ -460,7 +462,6 @@ client.on(Events.InteractionCreate, interaction => {
 
 client.once(Events.ClientReady, ready => {
   console.log(`Logged in as ${ready.user.tag}`);
-  void updateLineup().catch(error => console.error("Line Up startup update error:", error));
 });
 
 await loadLineup();
