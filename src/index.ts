@@ -23,13 +23,12 @@ import { activeWar, pointSessions, setActiveWar, setupSessions, type War, type W
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 const PAGE_SIZE = 25;
 
-function isManager(interaction: Interaction): boolean {
-  if (!interaction.inGuild() || !interaction.member || !("roles" in interaction.member)) return false;
-  const roles = interaction.member.roles;
+async function isManager(interaction: Interaction): Promise<boolean> {
+  if (!interaction.inGuild()) return false;
   const ids = [...config.roleIds.organizer, ...config.roleIds.admin, ...config.roleIds.owner];
   if (!ids.length) return false;
-  if (Array.isArray(roles)) return roles.some(id => ids.includes(id));
-  return false;
+  const member = await interaction.guild!.members.fetch(interaction.user.id);
+  return ids.some(id => member.roles.cache.has(id));
 }
 
 function countryMenu(userId: string) {
@@ -116,7 +115,10 @@ async function updateCodici() {
   const lines = [...playerTotals.entries()].map(([player, total]) => {
     const crown = total === max && max > 0 ? " 👑" : "";
     const results = activeWar!.points.filter(p => p.side === "own" && p.player === player)
-      .map(p => `1-0 ${p.map}`).join(", ");
+      .map(p => {
+        const score = scores(activeWar!.points).find(x => x.id === p.id)!;
+        return `${score.ownScore}-${score.opponentScore} ${p.map}`;
+      }).join(", ");
     return `**${player}${crown}:** ${results}`;
   });
   const content = `## ${own.flag} ${own.name} — Codici VS\n${lines.length ? lines.join("\n") : "_Nessun punto della tua selection._"}`;
@@ -128,13 +130,15 @@ async function showMapMenu(interaction: Interaction, userId: string) {
   const menu = new StringSelectMenuBuilder().setCustomId("point:map").setPlaceholder("Seleziona la mappa")
     .addOptions(MAPS.map(map => ({ label: map, value: map, emoji: config.mapEmojiIds[map] ? { id: config.mapEmojiIds[map] } : undefined })));
   const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
-  if (interaction.isButton() || interaction.isStringSelectMenu()) {
-    await interaction.reply({ content: "Scegli la mappa del punto:", components: [row], ephemeral: true });
+  if (interaction.isRepliable()) {
+    const payload = { content: "Scegli la mappa del punto:", components: [row], ephemeral: true };
+    if (interaction.replied || interaction.deferred) await interaction.followUp(payload);
+    else await interaction.reply(payload);
   }
 }
 
 async function startWar(interaction: ChatInputCommandInteraction) {
-  if (!isManager(interaction)) {
+  if (!(await isManager(interaction))) {
     await interaction.reply({ content: "Non hai il ruolo necessario per avviare una War.", ephemeral: true });
     return;
   }
@@ -230,7 +234,7 @@ async function handleInteraction(interaction: Interaction) {
       return interaction.update({ embeds: [setupEmbed(interaction.user.id)], components: countryMenu(interaction.user.id) });
     }
     if (interaction.customId.startsWith("war:")) {
-      if (!isManager(interaction)) return interaction.reply({ content: "Non sei autorizzato a gestire la War.", ephemeral: true });
+      if (!(await isManager(interaction))) return interaction.reply({ content: "Non sei autorizzato a gestire la War.", ephemeral: true });
       if (!activeWar || activeWar.published) return interaction.reply({ content: "Nessuna War modificabile.", ephemeral: true });
       if (interaction.customId === "war:add") {
         const menu = new StringSelectMenuBuilder().setCustomId("point:side").setPlaceholder("Chi ha segnato?")
