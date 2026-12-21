@@ -59,7 +59,11 @@ export async function loadActiveWar(): Promise<void> {
   try {
     const raw = await readFile(dataPath, "utf8");
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (parsed === null) {
+      activeWar = null;
+      return;
+    }
+    if (typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("Invalid war data: expected an object.");
     }
 
