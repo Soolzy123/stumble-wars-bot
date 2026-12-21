@@ -42,9 +42,9 @@ async function updateLineup() {
     ? `📋 LINE UP ${country(activeWar.ownCountry)?.flag ?? ""} ${country(activeWar.ownCountry)?.name ?? "VS"}`
     : "📋 LINE UP — VS";
   const body = players.length
-    ? players.map(([userId, player], index) => `${index + 1}. **${player.nickname}** <@${userId}>`).join("\\n")
+    ? players.map(([userId, player], index) => `${index + 1}. **${player.nickname}** <@${userId}>`).join("\n")
     : "_Nessun giocatore registrato / No players registered._";
-  const content = `## ${header}\\n${body}`;
+  const content = `## ${header}\n${body}`;
 
   if (lineupData.messageId) {
     try {
@@ -364,7 +364,7 @@ client.on(Events.MessageCreate, async message => {
       if (!pendingNicknameUsers.has(message.author.id)) return;
       const nickname = message.content.trim();
       if (!nickname || nickname.length > 32) {
-        await message.reply("🇮🇹 Il nickname deve contenere da 1 a 32 caratteri. Riprova.\\n🇬🇧 Your nickname must contain 1–32 characters. Please try again.");
+        await message.reply("🇮🇹 Il nickname deve contenere da 1 a 32 caratteri. Riprova.\n🇬🇧 Your nickname must contain 1–32 characters. Please try again.");
         return;
       }
       lineupData.players[message.author.id] = {
@@ -374,11 +374,11 @@ client.on(Events.MessageCreate, async message => {
       pendingNicknameUsers.delete(message.author.id);
       await saveLineup();
       await updateLineup();
-      await message.reply(`✅ Nickname registrato: **${nickname}**.\\n🇬🇧 Your in-game nickname has been registered!`);
+      await message.reply(`✅ Nickname registrato: **${nickname}**.\n🇬🇧 Your in-game nickname has been registered!`);
       return;
     }
 
-    const command = message.content.trim().split(/\\s+/)[0]?.toLowerCase();
+    const command = message.content.trim().split(/\s+/)[0]?.toLowerCase();
     if (command !== ".vs" && command !== ".vsr") return;
 
     if (!(await isManagerMessage(message))) {
@@ -410,7 +410,7 @@ client.on(Events.MessageCreate, async message => {
       pendingNicknameUsers.add(target.id);
       try {
         await target.send(
-          "🇮🇹 **Registrazione nickname VS**\\nHai ricevuto il ruolo VS! Rispondi a questo DM scrivendo il tuo nome in game per essere inserito nella Line Up.\\n\\n🇬🇧 **VS nickname registration**\\nYou've received the VS role! Reply to this DM with your in-game name to be added to the Line Up."
+          "🇮🇹 **Registrazione nickname VS**\nHai ricevuto il ruolo VS! Rispondi a questo DM scrivendo il tuo nome in game per essere inserito nella Line Up.\n\n🇬🇧 **VS nickname registration**\nYou've received the VS role! Reply to this DM with your in-game name to be added to the Line Up."
         );
         await message.reply(`✅ Ruolo VS assegnato a ${target}. Gli ho inviato un DM per registrare il nickname. / VS role assigned; nickname request sent by DM.`);
       } catch {
