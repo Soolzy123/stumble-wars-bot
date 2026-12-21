@@ -5,7 +5,7 @@ import { MAPS, type MapName } from "./config.js";
 import { country } from "./countries.js";
 
 export type WarPoint = {
-  id: number;
+  id: string;
   side: "own" | "opponent";
   player: string | null;
   map: MapName;
@@ -88,8 +88,8 @@ export async function loadActiveWar(): Promise<void> {
       if (!item || typeof item !== "object") continue;
       const point = item as Partial<WarPoint>;
       if (
-        typeof point.id !== "number" ||
-        !Number.isFinite(point.id) ||
+        typeof point.id !== "string" ||
+        !point.id ||
         (point.side !== "own" && point.side !== "opponent") ||
         typeof point.map !== "string" ||
         !MAPS.includes(point.map as MapName) ||
