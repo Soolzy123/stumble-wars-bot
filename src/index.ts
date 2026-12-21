@@ -42,15 +42,22 @@ async function updateLineup() {
   const title = selectedCountry
     ? `${selectedCountry.flag} ${selectedCountry.name} • VS LINE UP`
     : "🏆 STUMBLE WARS • VS LINE UP";
-  const roster = players.length
-    ? players.map(([, player], index) => `**${String(index + 1).padStart(2, "0")}**　${player.nickname}`)
-    : "_Nessun giocatore registrato al momento._\n_There are no registered players yet._";
+  const rosterLines = players.map(([, player], index) =>
+    `**${String(index + 1).padStart(2, "0")}**　${player.nickname}`
+  );
+  const rosterFields = rosterLines.length
+    ? Array.from({ length: Math.ceil(rosterLines.length / 15) }, (_, index) => ({
+        name: index === 0 ? `👥 GIOCATORI • ${players.length}` : "CONTINUA",
+        value: rosterLines.slice(index * 15, (index + 1) * 15).join("\n"),
+        inline: true,
+      }))
+    : [{ name: "👥 GIOCATORI • 0", value: "_Nessun giocatore registrato._\n_There are no registered players yet._" }];
 
   const embed = new EmbedBuilder()
     .setColor(0x5865f2)
     .setTitle(title)
     .setDescription("**PLAYER ROSTER**\nLa formazione ufficiale dei giocatori VS.")
-    .addFields({ name: `👥 GIOCATORI • ${players.length}`, value: roster.slice(0, 1024) })
+    .addFields(rosterFields)
     .setFooter({ text: "STUMBLE WARS  •  Line Up aggiornata automaticamente" })
     .setTimestamp();
 
