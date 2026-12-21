@@ -30,6 +30,7 @@ export const config = {
     organizer: idList("ORGANIZER_ROLE_IDS"),
     admin: idList("ADMIN_ROLE_IDS"),
     owner: idList("OWNER_ROLE_IDS"),
+    vs: required("VS_ROLE_ID"),
   },
   players: (process.env.PLAYERS ?? "").split(",").map(x => x.trim()).filter(Boolean),
   mapEmojis,
